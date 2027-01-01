@@ -251,3 +251,59 @@ On the 15 kept sample mutations and 8 clean PRs it caught every injected bug
 reviewer is a plumbing check. A useful reviewer has to keep recall high without
 commenting on every added line.
 
+## Week-3 real reviewers, blind packets, and comparison tables
+
+Week 3 runs reviewers that do not need an LLM API key: CodeRabbit on the
+sandbox, and an external reviewer that reads unlabeled packets.
+
+### CodeRabbit
+
+CodeRabbit reviews a GitHub pull request, not a JSON blob. The adapter rebuilds
+each sample case on
+[`dylanchauhan/reviewbench-sandbox`](https://github.com/dylanchauhan/reviewbench-sandbox),
+posts `@coderabbitai review`, waits for the COMMENTED review, and scrapes
+inline comments. Details and the required token are in
+[`docs/github-reviewers.md`](docs/github-reviewers.md).
+
+This cloud environment can write to `reviewbench` and cannot write to the
+sandbox. From the owner's Mac, with `gh` logged in:
+
+```bash
+./scripts/run_coderabbit_sample.sh
+```
+
+Copilot remains pending until the GitHub plan includes code review.
+
+### Blind packets
+
+```bash
+reviewbench export-packets --sample
+```
+
+That writes [`results/review_packets/sample/packets.jsonl`](results/review_packets/sample/packets.jsonl)
+and the import schema the harness expects back. Returned reviews are JSONL
+keyed by `public_id`:
+
+```json
+{"case_id": "0123456789ab", "comments": [{"file": "pkg/mod.py", "line": 12, "message": "This index is off by one.", "severity": "warning"}]}
+```
+
+### Comparison table
+
+```bash
+reviewbench leaderboard results/sample results/sample-silent --out-dir results/leaderboard
+```
+
+The command writes markdown for the README and CSV for a later sheet. Columns
+are reviewer, recall, precision, clean false-alarm rate, confidence intervals,
+n, cost, and latency.
+
+Sample comparison of the two no-key plumbing reviewers:
+
+| Reviewer | Recall | Precision | Clean FAR | n | Cost (USD) | Latency (s) |
+| --- | --- | --- | --- | --- | --- | --- |
+| fake-heuristic | 1 [0.7961, 1] | 0.0511 [0.0396, 0.0658] | 1 [0.6756, 1] | 23 | 0 | 0.0004 |
+| fake-silent | 0 [0, 0.2039] |  | 0 [0, 0.3244] | 23 | 0 | 0 |
+
+The same table is committed under [`results/leaderboard/`](results/leaderboard/).
+

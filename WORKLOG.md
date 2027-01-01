@@ -79,3 +79,69 @@ labels are absent from what the adapter sees.
 The mutation operators can also edit `def` headers and `->` annotations.
 That lives in week-1 injection code, so it is tracked as a separate issue
 rather than changed in this harness PR.
+
+## 2027-01-01 — Week 3: CodeRabbit, blind packets, and a comparison table
+
+Week 2 could score a fake reviewer and import a file of comments. Week 3
+asks the next practical question: can we put real reviewers on the 23 sample
+cases without an LLM API key, and can we compare them afterwards?
+
+### What I built
+
+- CodeRabbit adapter updates. Each case becomes a sandbox PR whose base is
+  the original pre-change commit and whose head is the case diff. Branch
+  names, titles, bodies, and commit messages come from the opaque
+  `public_id` only. After CodeRabbit posts its free-plan "review skipped"
+  comment, the adapter comments `@coderabbitai review`, polls until a
+  review appears or the wait expires, scrapes inline `path`/`line`/`body`
+  comments, records latency, and closes the PR. Clean cases use the same
+  path.
+- A Mac run script, `scripts/run_coderabbit_sample.sh`, that takes
+  `GITHUB_TOKEN` from `gh auth token`.
+- `reviewbench export-packets`, which writes one unlabeled JSONL packet per
+  case plus the import schema an external reviewer must follow.
+- `reviewbench leaderboard`, which turns several scored result directories
+  into a markdown table and a CSV.
+
+### Why these choices
+
+**CodeRabbit needs a trigger.** A smoke test on sandbox PR #1 showed that
+the free OSS plan skips the first automatic review. Waiting without posting
+`@coderabbitai review` would look like a silent reviewer.
+
+**The sandbox PR must look like an ordinary change.** If the title said
+ReviewBench or the branch said mutation, CodeRabbit would be solving a
+different task from the one a real author would file. The original source
+tree still has to be pushed, because the bot reviews files, but the labels
+stay off the PR.
+
+**Inline comments only.** CodeRabbit also posts a walkthrough summary.
+Scoring is location-based, so a summary with no file and line cannot match
+a bug and would only inflate the comment count.
+
+**Packets reuse `for_reviewer()`.** The same sanitizer that protects the
+in-process adapters now writes the files an outside reviewer sees. The
+import key is `public_id`, which the week-2 importer already maps back to
+the internal case id at score time.
+
+**Empty packet descriptions.** Week-1 collection stored titles and diffs,
+not PR bodies. Inventing a description would add text the original
+reviewer-facing payload never had.
+
+**Leaderboard rows come from scored files, not from a live service.** Cost
+and latency are joined from `review_stats.json` or `reviews.jsonl` so a
+later Google Sheet can use the same CSV.
+
+**This environment cannot push to the sandbox.** The Cursor GitHub token
+can open issues and pull requests on `reviewbench`, and it cannot write
+`reviewbench-sandbox`. The adapter is covered by mocked GitHub tests. The
+live 23-case run is the Mac script above.
+
+### How to rerun
+
+```bash
+reviewbench export-packets --sample
+reviewbench harness --sample --reviewer silent --out-dir results/sample-silent
+reviewbench leaderboard results/sample results/sample-silent --out-dir results/leaderboard
+./scripts/run_coderabbit_sample.sh   # owner's Mac, gh logged in
+```
