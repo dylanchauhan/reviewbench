@@ -1,0 +1,153 @@
+"""Run a reviewer over review cases with caching, rate limits, and cost tracking."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from pathlib import Path
+from typing import Any
+
+from reviewbench.dataset import write_json, write_jsonl
+from reviewbench.review_models import ReviewCase, ReviewResult
+from reviewbench.reviewers import Reviewer
+
+LOGGER = logging.getLogger(__name__)
+
+
+class RateLimiter:
+    """Simple spacing limiter shared by worker threads."""
+
+    def __init__(self, min_interval_s: float) -> None:
+        self.min_interval_s = max(0.0, min_interval_s)
+        self._lock = threading.Lock()
+        self._next_ok = 0.0
+
+    def wait(self) -> None:
+        if self.min_interval_s <= 0:
+            return
+        with self._lock:
+            now = time.monotonic()
+            sleep_for = self._next_ok - now
+            if sleep_for > 0:
+                time.sleep(sleep_for)
+                now = time.monotonic()
+            self._next_ok = now + self.min_interval_s
+
+
+class ReviewCache:
+    """Disk cache keyed by reviewer identity and case diff."""
+
+    def __init__(self, cache_dir: Path | None) -> None:
+        self.cache_dir = cache_dir
+        if cache_dir is not None:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+
+    def get(self, reviewer_name: str, case: ReviewCase) -> ReviewResult | None:
+        path = self._path(reviewer_name, case)
+        if path is None or not path.exists():
+            return None
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        result = ReviewResult.from_dict(payload)
+        result.cached = True
+        return result
+
+    def put(self, reviewer_name: str, case: ReviewCase, result: ReviewResult) -> None:
+        path = self._path(reviewer_name, case)
+        if path is None or result.error:
+            return
+        path.write_text(json.dumps(result.to_dict(), ensure_ascii=False) + "\n", encoding="utf-8")
+
+    def _path(self, reviewer_name: str, case: ReviewCase) -> Path | None:
+        if self.cache_dir is None:
+            return None
+        digest = hashlib.sha256(
+            f"{reviewer_name}\n{case.case_id}\n{case.diff}".encode()
+        ).hexdigest()
+        return self.cache_dir / f"{digest}.json"
+
+
+def run_reviewer(
+    cases: list[ReviewCase],
+    reviewer: Reviewer,
+    *,
+    out_path: Path,
+    workers: int = 4,
+    min_interval_s: float = 0.0,
+    cache_dir: Path | None = None,
+    stats_path: Path | None = None,
+) -> dict[str, Any]:
+    cache = ReviewCache(cache_dir)
+    limiter = RateLimiter(min_interval_s)
+    results: list[ReviewResult | None] = [None] * len(cases)
+
+    def _one(index: int, case: ReviewCase) -> tuple[int, ReviewResult]:
+        cached = cache.get(reviewer.name, case)
+        if cached is not None:
+            cached.kind = case.kind
+            cached.repo = case.repo
+            cached.candidate_id = case.candidate_id
+            return index, cached
+        limiter.wait()
+        result = reviewer.review(case)
+        result.kind = case.kind
+        result.repo = case.repo
+        result.candidate_id = case.candidate_id
+        cache.put(reviewer.name, case, result)
+        return index, result
+
+    worker_count = max(1, workers)
+    if worker_count == 1:
+        for index, case in enumerate(cases):
+            _, result = _one(index, case)
+            results[index] = result
+            LOGGER.info("Reviewed %s (%s)", case.case_id, result.reviewer)
+    else:
+        with ThreadPoolExecutor(max_workers=worker_count) as pool:
+            futures = [pool.submit(_one, index, case) for index, case in enumerate(cases)]
+            for future in as_completed(futures):
+                index, result = future.result()
+                results[index] = result
+                LOGGER.info("Reviewed %s (%s)", result.case_id, result.reviewer)
+
+    finished = [item for item in results if item is not None]
+    write_jsonl(out_path, [item.to_dict() for item in finished])
+    stats = summarize_run(finished, reviewer.name)
+    if stats_path is not None:
+        write_json(stats_path, stats)
+    return stats
+
+
+def summarize_run(results: list[ReviewResult], reviewer_name: str) -> dict[str, Any]:
+    prompt_tokens = 0
+    completion_tokens = 0
+    cost = 0.0
+    cost_known = False
+    errors = 0
+    cached = 0
+    comments = 0
+    for result in results:
+        comments += len(result.comments)
+        if result.error:
+            errors += 1
+        if result.cached:
+            cached += 1
+        if result.usage:
+            prompt_tokens += result.usage.prompt_tokens
+            completion_tokens += result.usage.completion_tokens
+            if result.usage.estimated_cost_usd is not None:
+                cost += result.usage.estimated_cost_usd
+                cost_known = True
+    return {
+        "reviewer": reviewer_name,
+        "cases": len(results),
+        "comments": comments,
+        "errors": errors,
+        "cached": cached,
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+        "estimated_cost_usd": round(cost, 6) if cost_known else 0.0,
+    }
