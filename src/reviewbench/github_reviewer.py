@@ -154,6 +154,12 @@ class GitHubBotReviewer:
                 latency_s=round(self.monotonic() - started, 4),
             )
         except Exception as exc:  # noqa: BLE001
+            LOGGER.error(
+                "GitHub review failed for %s on %s: %s",
+                case.public_id,
+                self.sandbox_repo,
+                exc,
+            )
             return ReviewResult(
                 case_id=case.case_id,
                 reviewer=self.name,
@@ -178,6 +184,13 @@ class GitHubBotReviewer:
             head_branch=meta["head_branch"],
             commit_message=meta["commit_message"],
         )
+        _wait_for_remote_branches(
+            self.client,
+            self.sandbox_repo,
+            [meta["base_branch"], meta["head_branch"]],
+            sleep=self.sleep,
+            monotonic=self.monotonic,
+        )
         pull = _open_or_reuse_pull(
             self.client,
             self.sandbox_repo,
@@ -185,8 +198,17 @@ class GitHubBotReviewer:
             head=meta["head_branch"],
             base=meta["base_branch"],
             body=meta["body"],
+            sleep=self.sleep,
         )
         number = int(pull["number"])
+        LOGGER.info(
+            "Opened sandbox PR %s#%s for %s (%s -> %s)",
+            self.sandbox_repo,
+            number,
+            case.public_id,
+            meta["head_branch"],
+            meta["base_branch"],
+        )
         try:
             if _is_coderabbit(self.bot_login):
                 return self._wait_for_coderabbit(number)
@@ -314,6 +336,30 @@ def scrape_bot_comments(
     return comments
 
 
+def _wait_for_remote_branches(
+    client: GitHubClient,
+    repo: str,
+    branches: list[str],
+    *,
+    sleep: Callable[[float], None],
+    monotonic: Callable[[], float],
+    timeout_s: float = 30.0,
+) -> None:
+    ref_exists = getattr(client, "ref_exists", None)
+    if not callable(ref_exists):
+        return
+    deadline = monotonic() + timeout_s
+    missing = list(branches)
+    while missing and monotonic() < deadline:
+        missing = [branch for branch in branches if not ref_exists(repo, branch)]
+        if missing:
+            sleep(1)
+    if missing:
+        raise RuntimeError(
+            f"Sandbox branches not visible on {repo} after push: {', '.join(missing)}"
+        )
+
+
 def _open_or_reuse_pull(
     client: GitHubClient,
     repo: str,
@@ -322,15 +368,42 @@ def _open_or_reuse_pull(
     head: str,
     base: str,
     body: str,
+    sleep: Callable[[float], None] | None = None,
+    attempts: int = 5,
 ) -> dict:
-    try:
-        return client.create_pull(repo, title=title, head=head, base=base, body=body)
-    except GitHubError:
-        existing = client.find_open_pull(repo, head=head, base=base)
-        if existing is None:
-            raise
-        LOGGER.info("Reusing open sandbox PR %s#%s", repo, existing.get("number"))
-        return existing
+    sleeper = sleep or time.sleep
+    owner = repo.split("/", 1)[0]
+    heads = [head, f"{owner}:{head}"]
+    last_error: Exception | None = None
+    for attempt in range(attempts):
+        for candidate_head in heads:
+            try:
+                pull = client.create_pull(
+                    repo, title=title, head=candidate_head, base=base, body=body
+                )
+                if not isinstance(pull, dict) or pull.get("number") is None:
+                    raise RuntimeError(f"GitHub create pull returned no PR number: {pull!r}")
+                return pull
+            except GitHubError as exc:
+                last_error = exc
+                existing = client.find_open_pull(repo, head=head, base=base)
+                if existing is not None:
+                    LOGGER.info("Reusing open sandbox PR %s#%s", repo, existing.get("number"))
+                    return existing
+                LOGGER.warning(
+                    "Create pull failed for %s head=%s base=%s (attempt %s/%s): %s",
+                    repo,
+                    candidate_head,
+                    base,
+                    attempt + 1,
+                    attempts,
+                    exc,
+                )
+        if attempt + 1 < attempts:
+            sleeper(2**attempt)
+    raise RuntimeError(
+        f"Could not open sandbox PR on {repo} for {head} -> {base}: {last_error}"
+    )
 
 
 def _bot_review_submitted(
@@ -472,7 +545,14 @@ def _run(
         check=False,
     )
     if completed.returncode != 0:
+        redacted = [_redact_secret(part) for part in command]
         raise RuntimeError(
-            f"Command failed ({completed.returncode}): {command}\n"
+            f"Command failed ({completed.returncode}): {redacted}\n"
             f"{completed.stdout}\n{completed.stderr}"
         )
+
+
+def _redact_secret(value: str) -> str:
+    if "x-access-token:" in value:
+        return "https://x-access-token:[REDACTED]@github.com/..."
+    return value

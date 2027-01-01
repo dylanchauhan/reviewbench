@@ -212,6 +212,16 @@ class GitHubClient:
                 return pull
         return None
 
+    def ref_exists(self, repo: str, branch: str) -> bool:
+        encoded = urllib.parse.quote(branch, safe="")
+        try:
+            self.request(f"/repos/{repo}/git/ref/heads/{encoded}")
+            return True
+        except GitHubError as exc:
+            if " 404 " in str(exc):
+                return False
+            raise
+
     def list_review_comments(self, repo: str, number: int) -> list[dict[str, Any]]:
         return self.paginate(f"/repos/{repo}/pulls/{number}/comments")
 

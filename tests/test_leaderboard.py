@@ -70,3 +70,21 @@ def test_cli_leaderboard(tmp_path: Path) -> None:
     assert code == 0
     assert (out_dir / "leaderboard.md").exists()
     assert (out_dir / "leaderboard.csv").exists()
+
+
+def test_leaderboard_excludes_reviewer_with_errors(tmp_path: Path) -> None:
+    good = _write_run(
+        tmp_path / "good", reviewer="fake-heuristic", recall=1.0, latency=0.01, cost=0.0
+    )
+    bad = _write_run(
+        tmp_path / "bad", reviewer="github:coderabbitai", recall=0.0, latency=1.0, cost=0.0
+    )
+    stats = json.loads((bad / "review_stats.json").read_text(encoding="utf-8"))
+    stats["errors"] = 19
+    (bad / "review_stats.json").write_text(json.dumps(stats), encoding="utf-8")
+    out_dir = tmp_path / "board"
+    result = write_leaderboard([good, bad], out_dir=out_dir)
+    assert result["reviewers"] == ["fake-heuristic"]
+    assert result["skipped"] == ["github:coderabbitai"]
+    markdown = (out_dir / "leaderboard.md").read_text(encoding="utf-8")
+    assert "github:coderabbitai" not in markdown

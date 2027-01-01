@@ -116,6 +116,9 @@ class FakeCodeRabbitGitHub:
         self.closed.append(number)
         return {"number": number, "state": "closed"}
 
+    def ref_exists(self, repo: str, branch: str) -> bool:
+        return True
+
 
 class TimeoutCodeRabbitGitHub(FakeCodeRabbitGitHub):
     def list_reviews(self, repo: str, number: int) -> list[dict]:
@@ -257,3 +260,61 @@ def test_inline_scrape_uses_original_line_when_needed() -> None:
 
     comments = scrape_inline_bot_comments(Once(), "owner/sandbox", 1, "coderabbitai")  # type: ignore[arg-type]
     assert comments[0].line == 19
+
+
+class FlakyCreatePullGitHub(FakeCodeRabbitGitHub):
+    def __init__(self, *, fail_times: int) -> None:
+        super().__init__()
+        self.fail_times = fail_times
+        self.create_calls = 0
+
+    def create_pull(self, repo: str, *, title: str, head: str, base: str, body: str) -> dict:
+        from reviewbench.github_client import GitHubError
+
+        self.create_calls += 1
+        if self.create_calls <= self.fail_times:
+            raise GitHubError("GitHub API 422 for pulls: head branch not visible yet")
+        return super().create_pull(repo, title=title, head=head, base=base, body=body)
+
+
+def _live_reviewer(client: FakeCodeRabbitGitHub) -> GitHubBotReviewer:
+    clock = {"now": 0.0}
+    return GitHubBotReviewer(
+        client=client,  # type: ignore[arg-type]
+        sandbox_repo="owner/sandbox",
+        bot_login="coderabbitai",
+        cache_dir=Path("/tmp/unused"),
+        wait_s=30,
+        poll_s=1,
+        sleep=lambda seconds: clock.__setitem__("now", clock["now"] + max(seconds, 0.1)),
+        monotonic=lambda: clock["now"],
+        prepare_branches=lambda *args, **kwargs: None,
+    )
+
+
+def test_create_pull_retries_after_transient_failure() -> None:
+    client = FlakyCreatePullGitHub(fail_times=1)
+    result = _live_reviewer(client).review(CASE.for_reviewer())
+    assert result.error is None
+    assert client.created is not None
+    assert client.create_calls >= 2
+    assert client.closed == [7]
+
+
+def test_create_pull_failure_is_recorded_as_error() -> None:
+    client = FlakyCreatePullGitHub(fail_times=99)
+    result = _live_reviewer(client).review(CASE.for_reviewer())
+    assert result.comments == []
+    assert result.error is not None
+    assert "Could not open sandbox PR" in result.error
+    assert client.created is None
+    assert client.closed == []
+
+
+def test_missing_remote_branch_is_an_error() -> None:
+    client = FakeCodeRabbitGitHub()
+    client.ref_exists = lambda repo, branch: False  # type: ignore[method-assign]
+    result = _live_reviewer(client).review(CASE.for_reviewer())
+    assert result.error is not None
+    assert "not visible" in result.error
+    assert client.created is None

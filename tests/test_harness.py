@@ -89,3 +89,70 @@ def test_cli_harness_sample(tmp_path: Path, monkeypatch) -> None:  # noqa: ANN00
     assert (out_dir / "reviews.jsonl").exists()
     assert (out_dir / "scores" / "summary.json").exists()
     assert (out_dir / "scores" / "leaderboard.csv").exists()
+
+
+def test_run_reviewer_writes_incrementally_and_logs_errors(tmp_path: Path, caplog) -> None:  # noqa: ANN001
+    from reviewbench.review_models import ReviewResult
+
+    class Boom:
+        name = "boom"
+
+        def review(self, case):  # noqa: ANN001
+            return ReviewResult(
+                case_id=case.case_id,
+                reviewer=self.name,
+                comments=[],
+                error="sandbox PR was not opened",
+            )
+
+    cases = load_review_cases(
+        Path("data/sample/mutations.jsonl"),
+        candidates_path=Path("data/sample/candidates.jsonl"),
+        include_clean=False,
+        limit=2,
+    )
+    out = tmp_path / "reviews.jsonl"
+    with caplog.at_level("ERROR"):
+        stats = run_reviewer(cases, Boom(), out_path=out, workers=1)
+    assert stats["errors"] == 2
+    lines = [line for line in out.read_text(encoding="utf-8").splitlines() if line.strip()]
+    assert len(lines) == 2
+    assert "sandbox PR was not opened" in caplog.text
+
+
+def test_cli_harness_exits_nonzero_when_cases_error(tmp_path: Path, monkeypatch) -> None:  # noqa: ANN001
+    from reviewbench.review_models import ReviewResult
+
+    class Boom:
+        name = "boom"
+
+        def review(self, case):  # noqa: ANN001
+            return ReviewResult(
+                case_id=case.case_id,
+                reviewer=self.name,
+                comments=[],
+                error="create pull failed",
+            )
+
+    monkeypatch.chdir(Path(__file__).resolve().parents[1])
+    monkeypatch.setattr("reviewbench.cli.build_reviewer", lambda *args, **kwargs: Boom())
+    out_dir = tmp_path / "boom-run"
+    code = main(
+        [
+            "harness",
+            "--sample",
+            "--reviewer",
+            "fake",
+            "--limit",
+            "1",
+            "--out-dir",
+            str(out_dir),
+            "--workers",
+            "1",
+            "--cache-dir",
+            str(tmp_path / "cache"),
+        ]
+    )
+    assert code == 1
+    assert (out_dir / "reviews.jsonl").exists()
+    assert not (out_dir / "scores" / "summary.json").exists()

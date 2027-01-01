@@ -196,7 +196,7 @@ def main(argv: list[str] | None = None) -> int:
         result = write_leaderboard(args.results, out_dir=args.out_dir)
         print(json.dumps({k: v for k, v in result.items() if k != "rows"}, indent=2))
         print((args.out_dir / "leaderboard.md").read_text(encoding="utf-8"))
-        return 0
+        return 1 if result.get("skipped") else 0
     if args.command == "stats":
         print(json.dumps(_summarize(args.path), indent=2))
         return 0
@@ -348,6 +348,16 @@ def _run_harness(args: argparse.Namespace) -> int:
             sample=False,
             command="score",
         )
+        if int(review_stats.get("errors") or 0) > 0:
+            summary = {"review": review_stats, "score": None}
+            write_json(out_dir / "harness_summary.json", summary)
+            print(json.dumps(summary, indent=2))
+            print(
+                f"{review_stats['errors']} case(s) failed; refusing to score empty reviews. "
+                f"See {out_dir / 'reviews.jsonl'}",
+                file=sys.stderr,
+            )
+            return 1
         score_stats = _run_score(score_args)
     except ReviewerError as exc:
         print(str(exc), file=sys.stderr)

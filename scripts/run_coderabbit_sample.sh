@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Run CodeRabbit on the committed sample from a machine whose `gh` login can
 # write to the sandbox repository. No LLM API key is required.
+# Safe to rerun: the adapter force-pushes the same public_id branches and
+# reuses or recreates the matching sandbox PR.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -22,7 +24,38 @@ if [[ -z "${GITHUB_TOKEN}" ]]; then
 fi
 
 OUT_DIR="${1:-results/coderabbit-sample}"
+PREFLIGHT_DIR="${OUT_DIR}-preflight"
 
+echo "Preflight: opening one sandbox PR and waiting for CodeRabbit"
+reviewbench harness \
+  --sample \
+  --reviewer coderabbit \
+  --limit 1 \
+  --workers 1 \
+  --out-dir "$PREFLIGHT_DIR" \
+  --cache-dir .reviewbench-cache/coderabbit
+
+python3 - "$PREFLIGHT_DIR/reviews.jsonl" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+path = Path(sys.argv[1])
+if not path.exists():
+    raise SystemExit(f"preflight wrote no reviews file: {path}")
+rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+if len(rows) != 1:
+    raise SystemExit(f"preflight expected 1 review, found {len(rows)}")
+row = rows[0]
+if row.get("error"):
+    raise SystemExit(f"preflight failed: {row['error']}")
+print(
+    "Preflight passed: CodeRabbit finished one case "
+    f"with {len(row.get('comments') or [])} inline comment(s)"
+)
+PY
+
+echo "Running all 23 sample cases"
 reviewbench harness \
   --sample \
   --reviewer coderabbit \

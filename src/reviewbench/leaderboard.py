@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import csv
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
 from reviewbench.dataset import read_jsonl
+
+LOGGER = logging.getLogger(__name__)
 
 TABLE_FIELDS = (
     "reviewer",
@@ -26,7 +29,19 @@ TABLE_FIELDS = (
 
 
 def write_leaderboard(inputs: list[Path], *, out_dir: Path) -> dict[str, Any]:
-    rows = [load_result_row(path) for path in inputs]
+    rows: list[dict[str, Any]] = []
+    skipped: list[str] = []
+    for path in inputs:
+        row = load_result_row(path)
+        if int(row.get("errors") or 0) > 0:
+            skipped.append(str(row.get("reviewer") or path))
+            LOGGER.warning(
+                "Excluding %s from the leaderboard because %s case(s) errored",
+                row.get("reviewer") or path,
+                row.get("errors"),
+            )
+            continue
+        rows.append(row)
     out_dir.mkdir(parents=True, exist_ok=True)
     csv_path = out_dir / "leaderboard.csv"
     md_path = out_dir / "leaderboard.md"
@@ -36,6 +51,7 @@ def write_leaderboard(inputs: list[Path], *, out_dir: Path) -> dict[str, Any]:
     json_path.write_text(json.dumps(rows, indent=2) + "\n", encoding="utf-8")
     return {
         "reviewers": [row["reviewer"] for row in rows],
+        "skipped": skipped,
         "csv": str(csv_path),
         "markdown": str(md_path),
         "json": str(json_path),
@@ -57,7 +73,13 @@ def load_result_row(path: Path) -> dict[str, Any]:
         latency = round(sum(latencies) / len(latencies), 4)
     elif stats and stats.get("mean_latency_s") is not None:
         latency = stats.get("mean_latency_s")
+    errors = 0
+    if stats and stats.get("errors") is not None:
+        errors = int(stats.get("errors") or 0)
+    elif summary.get("errors") is not None:
+        errors = int(summary.get("errors") or 0)
     return {
+        "errors": errors,
         "reviewer": summary.get("reviewer") or (stats or {}).get("reviewer") or path.name,
         "recall": summary.get("recall"),
         "recall_ci95": summary.get("recall_ci95"),
