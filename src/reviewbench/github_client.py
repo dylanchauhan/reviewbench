@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import json
 import os
+import ssl
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Any
+
+import certifi
 
 
 class GitHubError(RuntimeError):
@@ -24,6 +27,7 @@ class GitHubClient:
             )
         self.user_agent = user_agent
         self.api = "https://api.github.com"
+        self.ssl_context = ssl_context()
 
     def _headers(self, accept: str) -> dict[str, str]:
         return {
@@ -54,7 +58,9 @@ class GitHubClient:
                 headers["Content-Type"] = "application/json"
             req = urllib.request.Request(url, data=data, headers=headers, method=method)
             try:
-                with urllib.request.urlopen(req, timeout=60) as response:
+                with urllib.request.urlopen(
+                    req, timeout=60, context=self.ssl_context
+                ) as response:
                     body = response.read()
                     if raw:
                         return body.decode("utf-8", errors="replace")
@@ -105,7 +111,9 @@ class GitHubClient:
         for attempt in range(6):
             req = urllib.request.Request(url, headers=self._headers("application/vnd.github+json"))
             try:
-                with urllib.request.urlopen(req, timeout=60) as response:
+                with urllib.request.urlopen(
+                    req, timeout=60, context=self.ssl_context
+                ) as response:
                     payload = json.loads(response.read().decode("utf-8"))
                     return payload, response.headers
             except urllib.error.HTTPError as exc:
@@ -251,6 +259,16 @@ class GitHubClient:
             if " 404 " in str(exc):
                 return False
             raise
+
+
+def ssl_context() -> ssl.SSLContext:
+    """Verify HTTPS with certifi unless SSL_CERT_FILE is already set.
+
+    python.org macOS builds often ship without a CA bundle, which makes
+    urllib fail with CERTIFICATE_VERIFY_FAILED.
+    """
+    cafile = os.environ.get("SSL_CERT_FILE") or certifi.where()
+    return ssl.create_default_context(cafile=cafile)
 
 
 def _next_link(link_header: str | None) -> str | None:

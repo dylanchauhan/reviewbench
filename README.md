@@ -274,6 +274,14 @@ sandbox. From the owner's Mac, with `gh` logged in:
 
 Copilot remains pending until the GitHub plan includes code review.
 
+If a Mac run fails with `SSL: CERTIFICATE_VERIFY_FAILED` / `unable to get
+local issuer certificate`, the python.org macOS build has no CA bundle.
+Reinstall with `pip install -e ".[dev]"` so `certifi` is present, or:
+
+```bash
+export SSL_CERT_FILE=$(python -m certifi)
+```
+
 ### Blind packets
 
 ```bash

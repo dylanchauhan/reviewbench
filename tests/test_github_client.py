@@ -2,7 +2,9 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-from reviewbench.github_client import GitHubClient
+import certifi
+
+from reviewbench.github_client import GitHubClient, ssl_context
 
 
 def test_create_pull_posts_head_and_base() -> None:
@@ -45,3 +47,10 @@ def test_create_pull_posts_head_and_base() -> None:
     assert seen["path"] == "/repos/owner/sandbox/pulls"
     assert seen["body"]["head"] == "head-abc"
     assert seen["body"]["base"] == "base-abc"
+
+
+def test_ssl_context_uses_certifi_by_default(monkeypatch) -> None:  # noqa: ANN001
+    monkeypatch.delenv("SSL_CERT_FILE", raising=False)
+    context = ssl_context()
+    assert context.verify_mode.name == "CERT_REQUIRED"
+    assert certifi.where()

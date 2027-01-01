@@ -210,18 +210,21 @@ the token and the names were fine.
 
 ### What was actually wrong
 
-Two bugs stacked:
+The loud-failure change exposed the real error on the Mac:
 
-1. After a large reconstructed-history push, the adapter immediately called
-   `POST /pulls`. If GitHub had not made the new refs visible yet, create
-   failed. The adapter did not wait for the refs and did not retry.
-2. `GitHubBotReviewer.review()` caught every exception and returned an empty
-   result. The harness still logged `INFO Reviewed ...` and wrote
-   `reviews.jsonl` only at the end. The real GitHub error never showed up,
-   and a killed run left nothing to inspect.
+`SSL: CERTIFICATE_VERIFY_FAILED ... unable to get local issuer certificate`
 
-The 40 minute / 19 case timing also fits a fast failure after each push,
-not a 420 second CodeRabbit wait. No sandbox PR existed to review.
+The run used python.org Python 3.14 on macOS, which does not ship a CA
+bundle. Every GitHub API call failed TLS verification, including
+`POST /pulls`. `git push` still succeeded, which is why the branches
+appeared and no pull request was opened. A later manual `gh api` create
+worked because `gh` has its own certificates.
+
+I first guessed that GitHub had not made the new refs visible yet. That
+guess was wrong. The wait/retry around PR creation is harmless and stays.
+The swallowed exception was still a real bug: `review()` hid the SSL
+error, the harness logged `INFO Reviewed ...`, and results were written
+only at the end.
 
 ### What I changed
 
@@ -234,6 +237,8 @@ not a 420 second CodeRabbit wait. No sandbox PR existed to review.
 - Exclude a reviewer from the leaderboard if its run recorded errors.
 - Make `scripts/run_coderabbit_sample.sh` run a `--limit 1` preflight and
   stop unless that case finishes without error.
+- Make the GitHub client verify HTTPS with certifi by default, and have
+  the sample script export `SSL_CERT_FILE` from certifi when it is unset.
 
 ### How to rerun from the Mac
 

@@ -15,6 +15,11 @@ fi
 
 export GITHUB_TOKEN="${GITHUB_TOKEN:-$(gh auth token)}"
 export REVIEWBENCH_SANDBOX_REPO="${REVIEWBENCH_SANDBOX_REPO:-dylanchauhan/reviewbench-sandbox}"
+if [[ -z "${SSL_CERT_FILE:-}" ]]; then
+  if cert_file="$(python3 -c 'import certifi; print(certifi.where())' 2>/dev/null)"; then
+    export SSL_CERT_FILE="$cert_file"
+  fi
+fi
 export REVIEWBENCH_GITHUB_REVIEWER="${REVIEWBENCH_GITHUB_REVIEWER:-coderabbitai}"
 export REVIEWBENCH_GITHUB_WAIT_S="${REVIEWBENCH_GITHUB_WAIT_S:-420}"
 

@@ -19,6 +19,7 @@ exists, but Copilot review is pending until the owner's plan includes it.
 | `REVIEWBENCH_GITHUB_REVIEWER` | Bot login to keep, for example `coderabbitai` or `copilot-pull-request-reviewer`. The CLI aliases `coderabbit` and `copilot` fill this in. |
 | `REVIEWBENCH_GITHUB_WAIT_S` | Optional. Seconds to wait for the bot. Default `420` for CodeRabbit and `180` otherwise. |
 | `REVIEWBENCH_GITHUB_POLL_S` | Optional. Seconds between polls. Default `10`. |
+| `SSL_CERT_FILE` | Optional. CA bundle for GitHub HTTPS. Defaults to certifi. Needed on python.org macOS builds that ship without certificates. |
 
 If the token or sandbox is missing, `reviewbench review --reviewer coderabbit`
 exits with a message that names the missing variables. `--dry-run` prints the
