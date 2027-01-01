@@ -8,9 +8,10 @@ own tests fail on the mutated tree and pass on the original merge commit.
 Ground truth comes from real PRs and real test results. Model opinions are never
 used as labels.
 
-This repository currently implements **week 1**: project scaffold, PR collection,
-bug injection, and test-backed validation. Later weeks add the reviewer harness,
-scoring, comparison runs, a daily rerun, and a leaderboard.
+This repository implements collection, diff-local bug injection, full
+test-backed validation, and a week-2 reviewer harness. The validated benchmark
+is in [`data/v1/`](data/v1/). Later work adds comparison runs, a daily rerun,
+and a leaderboard.
 
 ## Pipeline
 
@@ -63,9 +64,17 @@ Validate mutations against each repository's test suite:
 ```bash
 reviewbench validate \
   --mutations data/work/mutations.jsonl \
-  --out data/work/validated.jsonl \
-  --cache-dir .reviewbench-cache
+  --out data/work/validation_results.jsonl \
+  --cache-dir .reviewbench-cache \
+  --workers 4 \
+  --timeout 300 \
+  --resume \
+  --checkpoint data/work/validation_checkpoint.jsonl
 ```
+
+`--workers` runs different repositories in parallel. Candidates from the same
+repository stay sequential because they share one checkout. `--resume` continues
+from the checkpoint after an interrupted run.
 
 Run the week-1 pipeline, including a small smoke subset:
 
@@ -134,28 +143,68 @@ A mutation is kept only when:
 1. the unmutated merge commit passes the repository tests
 2. the mutated tree fails those tests
 
-## Week-1 numbers
+## Dataset numbers
 
-Collection and injection were run on the full starter config. Validation was
-smoke-tested on 8 real PRs from four repositories.
+Collection was re-run on the same starter config and reproduced the week-1
+candidate set. Injection was then re-run after mutation operators stopped
+editing `def` / `class` headers. Validation covered every generated mutation.
 
 | Step | Count |
 | --- | ---: |
 | Merged PRs scanned | 366 |
 | Candidate PRs kept | 104 |
-| Mutations generated | 294 |
-| Smoke PRs validated | 8 |
-| Smoke mutations considered | 18 |
-| Mutations kept (tests caught the bug) | 15 |
-| Mutations that survived the tests | 3 |
+| Mutations generated before the header fix | 313 |
+| Header mutations in that pre-fix set | 41 |
+| Mutations generated after the header fix | 283 |
+| Candidate PRs with at least one mutation | 93 |
+| Mutations kept (tests caught the bug) | 217 |
+| Mutations that survived the tests | 57 |
+| Mutations dropped because tests timed out | 9 |
 | Unmutated trees that failed baseline tests | 0 |
+| Install / clone / other errors | 0 |
+| Kill rate among mutations with a test verdict | 79.2% |
 
-The committed sample is in [`data/sample/`](data/sample/):
+Kill rate is `kept / (kept + survived)`. Timeouts are excluded from that ratio
+because they did not produce a clean pass/fail result.
 
-- `candidates.jsonl`: the 8 smoke-test PRs
-- `mutations.jsonl`: the 15 validated mutations
-- `validation_results.jsonl`: all 18 smoke mutations, including the 3 survivors
-- `week1_stats.json`: the counts above
+The week-1 write-up reported 294 generated mutations. Re-running injection on
+the same 104 candidates produced 313 mutations before the header fix. After the
+fix, 41 header mutations disappeared and some later body lines were mutated
+instead, leaving 283 mutations. Net, the fix removed 30 mutations from the
+re-generated pre-fix set.
+
+### Per repository
+
+| Repository | Mutations | Kept | Survived | Timeout | Kill rate |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `more-itertools/more-itertools` | 21 | 17 | 4 | 0 | 81.0% |
+| `python-attrs/attrs` | 45 | 35 | 10 | 0 | 77.8% |
+| `pypa/packaging` | 39 | 25 | 9 | 5 | 73.5% |
+| `pallets/click` | 49 | 42 | 7 | 0 | 85.7% |
+| `jd/tenacity` | 55 | 45 | 8 | 2 | 84.9% |
+| `marshmallow-code/marshmallow` | 13 | 11 | 2 | 0 | 84.6% |
+| `pallets/flask` | 5 | 4 | 1 | 0 | 80.0% |
+| `pallets/werkzeug` | 56 | 38 | 16 | 2 | 70.4% |
+
+### Per mutation operator
+
+| Operator | Mutations | Kept | Survived | Timeout | Kill rate |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `wrong_variable` | 105 | 85 | 16 | 4 | 84.2% |
+| `swap_args` | 36 | 32 | 3 | 1 | 91.4% |
+| `change_return` | 32 | 23 | 8 | 1 | 74.2% |
+| `drop_exception` | 10 | 6 | 4 | 0 | 60.0% |
+| `remove_null_check` | 15 | 14 | 1 | 0 | 93.3% |
+| `flip_comparison` | 25 | 15 | 10 | 0 | 60.0% |
+| `off_by_one` | 7 | 4 | 2 | 1 | 66.7% |
+| `flip_boolean` | 53 | 38 | 13 | 2 | 74.5% |
+
+`remove_null_check` and `swap_args` were the easiest operators for these test
+suites to catch. `drop_exception` and `flip_comparison` survived more often,
+which usually means the changed line was not executed by the tests.
+
+The full snapshot is in [`data/v1/`](data/v1/). The smaller week-1 smoke sample
+remains in [`data/sample/`](data/sample/).
 
 ## Development
 
@@ -166,9 +215,8 @@ pytest
 
 GitHub Actions runs the same lint and test commands on Python 3.11 and 3.12.
 
-## Week-2 next steps
+## Next steps
 
-- Validate the remaining candidate mutations, not just the smoke subset
 - Add a Docker runner for repositories whose tests need extra system packages
 - Run the LLM baseline and imported reviews on the full validated set
 - Publish a leaderboard from the score CSV

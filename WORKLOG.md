@@ -170,7 +170,29 @@ killing only the shell can leave pytest running in the background.
 ### Dataset files
 
 `data/work/` stays gitignored because it holds clones, virtualenvs, and scratch
-runs. The committed snapshot lives under `data/v1/` once the full run finishes:
-candidates, generated mutations, kept bugs, every validation outcome, and the
-final counts. Large pytest logs are trimmed in the committed copy so the repo
-stays reviewable; the keep/drop decision itself is stored on every record.
+runs. The committed snapshot lives under `data/v1/`: candidates, generated
+mutations, kept bugs, every validation outcome, and the final counts. Large
+pytest logs are trimmed in the committed copy so the repo stays reviewable; the
+keep/drop decision itself is stored on every record.
+
+## 2027-01-01 — Final validation counts
+
+After the header fix and the missing test-dependency fix, every one of the 283
+generated mutations has a recorded outcome:
+
+- 217 kept
+- 57 survived the tests
+- 9 timed out
+- 0 baseline, install, clone, or unexpected errors
+
+The kill rate among mutations that produced a clean test verdict is
+217 / (217 + 57) = 79.2%. That number is useful later: if a reviewer catches
+far fewer than 79% of these bugs, the tests are currently a stronger detector
+than that reviewer on this dataset.
+
+Two collection details are worth remembering in an interview. First, GitHub CI
+being green did not guarantee our virtualenv could run the tests; Flask,
+Werkzeug, and some older Tenacity trees needed extra test packages. Second,
+re-running week-1 injection produced 313 mutations rather than the published
+294, probably because the original run lost some source files to transient
+GitHub errors. The committed v1 set uses the re-run, header-safe 283 mutations.
