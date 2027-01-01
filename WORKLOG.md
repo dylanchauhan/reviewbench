@@ -145,3 +145,58 @@ reviewbench harness --sample --reviewer silent --out-dir results/sample-silent
 reviewbench leaderboard results/sample results/sample-silent --out-dir results/leaderboard
 ./scripts/run_coderabbit_sample.sh   # owner's Mac, gh logged in
 ```
+
+## 2027-01-01 — Packet leaks found by a blind external reviewer
+
+A blind reviewer scored the first packet export and got a perfect result
+that we could not trust. The packets hid `ground_truth` and the
+mutated/clean flag, but they still leaked the answer in three other ways.
+
+### What leaked
+
+**Order leaked the label.** `load_review_cases` appends every mutated case
+and then the 8 clean controls. The exporter wrote that order unchanged, so
+the last 8 packets were the clean PRs.
+
+**Siblings leaked the mutation.** Several packets came from the same
+upstream PR: same repo, same title, same PR number. A reviewer who saw the
+whole file could diff two siblings and watch the injected lines appear.
+That is what the external reviewer did.
+
+**`merge_sha` leaked the answer key.** The real merged commit is the
+unmutated PR. Anyone with the SHA and the repo name can fetch that tree
+from GitHub and compare it with the packet diff.
+
+### What I changed
+
+- Shuffle packets with a recorded seed (`20270101` by default) and write
+  the seed to `export_manifest.json`. The manifest is for the owner, not
+  the reviewer.
+- Add `--isolate-siblings`, which writes `batch_N.jsonl` files. Each batch
+  holds at most one packet per upstream PR. `--sample` turns that on.
+- Document that every case must be reviewed in an independent context.
+  One packet per context is the safe default. A single batch file is also
+  safe because it has no siblings.
+- Drop `merge_sha` and `pr_number` from packets. `repo` + `pr_number` is a
+  GitHub URL for the original PR.
+- Keep `repo`, `title`, and `base_sha`. Those make the task look like a
+  real review: which project, what the author claimed, and the pre-change
+  tree. The tradeoff is that a determined reviewer can still search GitHub
+  for the title. That is weaker than handing over the merge commit or two
+  sibling diffs.
+
+### CodeRabbit sandbox
+
+The live sandbox path already opens one PR per case, so siblings never
+share a review. Titles, bodies, branches, and commit messages are derived
+from `public_id` only. They do not include the upstream repo, PR number,
+or SHAs. I did not change that adapter while the owner's Mac run was in
+progress. The clone still needs the original repo and `base_sha`
+internally to rebuild the tree. Those values stay off the PR text
+CodeRabbit sees.
+
+### Interview takeaway
+
+Hiding the answer key is not enough. Order, sibling structure, and public
+commit SHAs can reintroduce the label. An eval packet has to be safe even
+when a clever reviewer looks at the whole file and the public internet.

@@ -280,9 +280,14 @@ Copilot remains pending until the GitHub plan includes code review.
 reviewbench export-packets --sample
 ```
 
-That writes [`results/review_packets/sample/packets.jsonl`](results/review_packets/sample/packets.jsonl)
-and the import schema the harness expects back. Returned reviews are JSONL
-keyed by `public_id`:
+That writes shuffled packets under
+[`results/review_packets/sample/`](results/review_packets/sample/), plus
+isolated `batch_N.jsonl` files. Review each case in an independent context.
+Do not give an external reviewer the full `packets.jsonl` file: sibling
+packets from the same upstream PR can be diffed against each other.
+`--seed` records the shuffle. `--isolate-siblings` is on by default.
+Packets omit `merge_sha` and `pr_number`. Returned reviews are
+JSONL keyed by `public_id`:
 
 ```json
 {"case_id": "0123456789ab", "comments": [{"file": "pkg/mod.py", "line": 12, "message": "This index is off by one.", "severity": "warning"}]}

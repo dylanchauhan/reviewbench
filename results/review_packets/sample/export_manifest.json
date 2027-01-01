@@ -1,0 +1,63 @@
+{
+  "schema_version": "1.0.0",
+  "seed": 20270101,
+  "shuffled": true,
+  "isolate_siblings": true,
+  "cases": 23,
+  "batches": 4,
+  "packet_fields": [
+    "schema_version",
+    "record_type",
+    "public_id",
+    "title",
+    "description",
+    "diff",
+    "repo",
+    "language",
+    "base_sha"
+  ],
+  "omitted_fields": [
+    "merge_sha",
+    "pr_number"
+  ],
+  "kept_context_fields": [
+    "repo",
+    "title",
+    "base_sha",
+    "language"
+  ],
+  "review_protocol": "Review each packet in an independent context. Do not give the reviewer packets.jsonl or this manifest when sibling isolation matters.",
+  "batch_public_ids": [
+    [
+      "e898aebea28e",
+      "5e890f27a350",
+      "13e77e7879c1",
+      "5842c3d4fbe0",
+      "99f210371734",
+      "a4ded4a63bb1",
+      "e0944cd1462f",
+      "9bd039a032bb"
+    ],
+    [
+      "8de26d063554",
+      "0831cfcb00e1",
+      "30b6785a601a",
+      "1c12b486d6d2",
+      "c808a3a3c401",
+      "22cefe25b3ee",
+      "65775c61ea74",
+      "1b39575f9ff2"
+    ],
+    [
+      "f93693bb0fa5",
+      "e570fe3989ff",
+      "134f4acc55f5",
+      "e24552b89ab0",
+      "a033d4e912ba"
+    ],
+    [
+      "423967ccb89e",
+      "b5a95fc5d57c"
+    ]
+  ]
+}

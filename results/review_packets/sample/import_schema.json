@@ -17,6 +17,7 @@
   "notes": [
     "Return an empty comments list when the diff looks correct.",
     "line is the new-file (right-hand) line number.",
-    "Do not include ground truth, operator names, or mutated/clean labels."
+    "Do not include ground truth, operator names, or mutated/clean labels.",
+    "Review each packet in an independent context. Do not open sibling packets together."
   ]
 }
