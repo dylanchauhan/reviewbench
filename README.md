@@ -168,7 +168,85 @@ GitHub Actions runs the same lint and test commands on Python 3.11 and 3.12.
 
 ## Week-2 next steps
 
-- Build the reviewer harness that sends `reviewer_input.diff` to multiple systems
-- Match reviewer comments to `ground_truth` locations and score catch vs false alarm
 - Validate the remaining candidate mutations, not just the smoke subset
 - Add a Docker runner for repositories whose tests need extra system packages
+- Run the LLM baseline and imported reviews on the full validated set
+- Publish a leaderboard from the score CSV
+
+## Week-2 reviewer harness
+
+The harness sends each case to a reviewer, then scores the comments against
+the week-1 labels. Reviewers see the diff and PR metadata only. They do not
+see `ground_truth`, `mutation_patch`, or the internal case id, which contains
+the mutation operator.
+
+A case is either:
+
+- **mutated**: a kept mutation. The diff is `reviewer_input.diff`.
+- **clean**: the original unmutated PR. Any comment here is a false alarm.
+
+### Reviewers
+
+| Name | What it does | Credentials |
+| --- | --- | --- |
+| `fake` / `heuristic` | Comments on every added Python source line | none |
+| `silent` | Emits no comments | none |
+| `llm` | Prompts an OpenAI-compatible chat model and parses JSON comments | `REVIEWBENCH_LLM_API_KEY` or `OPENAI_API_KEY` or `XAI_API_KEY`. Optional: `REVIEWBENCH_LLM_BASE_URL`, `REVIEWBENCH_LLM_MODEL` |
+| `import` | Scores reviews produced outside the harness | `--import-path` JSON or JSONL |
+| `github` / `coderabbit` / `copilot` | Opens sandbox PRs and scrapes the bot | `GITHUB_TOKEN`, `REVIEWBENCH_SANDBOX_REPO`, `REVIEWBENCH_GITHUB_REVIEWER` |
+
+xAI works through the same LLM adapter with
+`REVIEWBENCH_LLM_BASE_URL=https://api.x.ai/v1`. GitHub bot setup is in
+[`docs/github-reviewers.md`](docs/github-reviewers.md).
+
+### Matching and metrics
+
+A comment matches a bug when it names the same file and a new-file line within
+`--tolerance` (default 3) of `ground_truth.start_line` / `end_line`. File-level
+comments with no line do not match.
+
+- **Recall**: fraction of mutated cases with at least one location match
+- **Precision**: fraction of comments that location-match a bug
+- **Clean false-alarm rate**: fraction of clean PRs that received any comment
+- Breakdowns by operator and repository
+- Wilson 95% confidence intervals
+
+`--judge keyword` or `--judge llm` adds a second recall number that also asks
+whether the comment describes the bug. Location-only scores stay in the report.
+
+### Commands
+
+No-key demo on the committed sample:
+
+```bash
+reviewbench harness --sample --reviewer fake
+```
+
+That writes `results/sample/`. A silent baseline:
+
+```bash
+reviewbench harness --sample --reviewer silent --out-dir results/sample-silent
+```
+
+Run and score separately:
+
+```bash
+reviewbench review --reviewer llm --mutations data/work/validated.jsonl \
+  --candidates data/work/candidates.jsonl --out data/work/reviews.jsonl
+reviewbench score --reviews data/work/reviews.jsonl \
+  --mutations data/work/validated.jsonl --out-dir data/work/scores
+```
+
+Import reviews produced elsewhere:
+
+```bash
+reviewbench review --reviewer import --import-path path/to/reviews.jsonl --sample
+reviewbench score --sample
+```
+
+The sample fake-heuristic run is committed under [`results/sample/`](results/sample/).
+On the 15 kept sample mutations and 8 clean PRs it caught every injected bug
+(recall 1.0) with precision 0.051 and a clean false-alarm rate of 1.0. That
+reviewer is a plumbing check. A useful reviewer has to keep recall high without
+commenting on every added line.
+

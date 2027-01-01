@@ -1,0 +1,1 @@
+{"reviewer": "fake-heuristic", "recall": 1.0, "precision": 0.0511, "clean_false_alarm_rate": 1.0, "mutated_cases": 15, "clean_cases": 8, "bugs_caught": 15, "comments": 1095, "tolerance": 3, "judge": "none"}
