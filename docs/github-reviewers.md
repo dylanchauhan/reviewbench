@@ -32,8 +32,10 @@ machine:
 ./scripts/run_coderabbit_sample.sh
 ```
 
-That script exports `GITHUB_TOKEN="$(gh auth token)"` and runs the 23 sample
-cases sequentially.
+That script exports `GITHUB_TOKEN="$(gh auth token)"`, runs a one-case
+preflight (`--limit 1`), and only then runs the 23 sample cases. It is safe
+to rerun: branches are force-pushed and leftover open PRs are reused. If any
+case errors, the harness exits non-zero and does not score empty reviews.
 
 ## CodeRabbit flow
 

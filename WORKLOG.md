@@ -200,3 +200,45 @@ CodeRabbit sees.
 Hiding the answer key is not enough. Order, sibling structure, and public
 commit SHAs can reintroduce the label. An eval packet has to be safe even
 when a clever reviewer looks at the whole file and the public internet.
+
+## 2027-01-01 — Silent CodeRabbit failure: branches pushed, no PRs opened
+
+The first live Mac run logged `Reviewed` for 19 cases and pushed
+`base-<public_id>` / `head-<public_id>` pairs, but the sandbox never got a
+pull request. A later manual create with those same branch names worked, so
+the token and the names were fine.
+
+### What was actually wrong
+
+Two bugs stacked:
+
+1. After a large reconstructed-history push, the adapter immediately called
+   `POST /pulls`. If GitHub had not made the new refs visible yet, create
+   failed. The adapter did not wait for the refs and did not retry.
+2. `GitHubBotReviewer.review()` caught every exception and returned an empty
+   result. The harness still logged `INFO Reviewed ...` and wrote
+   `reviews.jsonl` only at the end. The real GitHub error never showed up,
+   and a killed run left nothing to inspect.
+
+The 40 minute / 19 case timing also fits a fast failure after each push,
+not a 420 second CodeRabbit wait. No sandbox PR existed to review.
+
+### What I changed
+
+- After the push, wait until both branches are visible, then retry PR
+  creation with backoff. If an open PR for those branches already exists,
+  reuse it so a rerun is safe.
+- Log each case failure at ERROR, append each result to `reviews.jsonl` as
+  soon as it finishes, and make the harness exit non-zero without scoring
+  when any case errored.
+- Exclude a reviewer from the leaderboard if its run recorded errors.
+- Make `scripts/run_coderabbit_sample.sh` run a `--limit 1` preflight and
+  stop unless that case finishes without error.
+
+### How to rerun from the Mac
+
+```bash
+git pull
+pip install -e ".[dev]"
+./scripts/run_coderabbit_sample.sh
+```
