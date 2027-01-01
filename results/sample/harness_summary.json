@@ -1,0 +1,173 @@
+{
+  "review": {
+    "reviewer": "fake-heuristic",
+    "cases": 23,
+    "comments": 1095,
+    "errors": 0,
+    "cached": 0,
+    "prompt_tokens": 0,
+    "completion_tokens": 0,
+    "estimated_cost_usd": 0.0
+  },
+  "score": {
+    "reviewer": "fake-heuristic",
+    "tolerance": 3,
+    "judge": "none",
+    "cases": 23,
+    "errors": 0,
+    "mutated_cases": 15,
+    "clean_cases": 8,
+    "bugs_caught": 15,
+    "recall": 1.0,
+    "recall_ci95": [
+      0.7961,
+      1.0
+    ],
+    "precision": 0.0511,
+    "precision_ci95": [
+      0.0396,
+      0.0658
+    ],
+    "comments": 1095,
+    "matched_comments": 56,
+    "false_alarm_comments": 1039,
+    "clean_false_alarm_rate": 1.0,
+    "clean_false_alarm_ci95": [
+      0.6756,
+      1.0
+    ],
+    "mutated_prs_with_extra_comments": 14,
+    "by_operator": {
+      "change_return": {
+        "n": 1,
+        "caught": 1,
+        "recall": 1.0,
+        "recall_ci95": [
+          0.2065,
+          1.0
+        ]
+      },
+      "flip_boolean": {
+        "n": 4,
+        "caught": 4,
+        "recall": 1.0,
+        "recall_ci95": [
+          0.5101,
+          1.0
+        ]
+      },
+      "flip_comparison": {
+        "n": 1,
+        "caught": 1,
+        "recall": 1.0,
+        "recall_ci95": [
+          0.2065,
+          1.0
+        ]
+      },
+      "remove_null_check": {
+        "n": 1,
+        "caught": 1,
+        "recall": 1.0,
+        "recall_ci95": [
+          0.2065,
+          1.0
+        ]
+      },
+      "swap_args": {
+        "n": 4,
+        "caught": 4,
+        "recall": 1.0,
+        "recall_ci95": [
+          0.5101,
+          1.0
+        ]
+      },
+      "wrong_variable": {
+        "n": 4,
+        "caught": 4,
+        "recall": 1.0,
+        "recall_ci95": [
+          0.5101,
+          1.0
+        ]
+      }
+    },
+    "by_repo": {
+      "jd/tenacity": {
+        "n": 5,
+        "caught": 5,
+        "recall": 1.0,
+        "recall_ci95": [
+          0.5655,
+          1.0
+        ]
+      },
+      "more-itertools/more-itertools": {
+        "n": 3,
+        "caught": 3,
+        "recall": 1.0,
+        "recall_ci95": [
+          0.4385,
+          1.0
+        ]
+      },
+      "pallets/click": {
+        "n": 4,
+        "caught": 4,
+        "recall": 1.0,
+        "recall_ci95": [
+          0.5101,
+          1.0
+        ]
+      },
+      "pypa/packaging": {
+        "n": 3,
+        "caught": 3,
+        "recall": 1.0,
+        "recall_ci95": [
+          0.4385,
+          1.0
+        ]
+      }
+    },
+    "clean_false_alarms_by_repo": {
+      "jd/tenacity": {
+        "n": 2,
+        "false_alarms": 2,
+        "false_alarm_rate": 1.0,
+        "false_alarm_ci95": [
+          0.3424,
+          1.0
+        ]
+      },
+      "more-itertools/more-itertools": {
+        "n": 2,
+        "false_alarms": 2,
+        "false_alarm_rate": 1.0,
+        "false_alarm_ci95": [
+          0.3424,
+          1.0
+        ]
+      },
+      "pallets/click": {
+        "n": 2,
+        "false_alarms": 2,
+        "false_alarm_rate": 1.0,
+        "false_alarm_ci95": [
+          0.3424,
+          1.0
+        ]
+      },
+      "pypa/packaging": {
+        "n": 2,
+        "false_alarms": 2,
+        "false_alarm_rate": 1.0,
+        "false_alarm_ci95": [
+          0.3424,
+          1.0
+        ]
+      }
+    }
+  }
+}

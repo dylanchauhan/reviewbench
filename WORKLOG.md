@@ -1,0 +1,81 @@
+# ReviewBench worklog
+
+Plain-language notes for design decisions. Each entry is something the owner
+should be able to explain in an interview.
+
+## 2027-01-01 — Week 2: reviewer harness and scoring
+
+Week 1 produced labeled bugs: a mutated PR diff plus the file and line of the
+injected defect. Week 2 asks a different question: if we hand that diff to a
+reviewer, does the reviewer point at the bug, and does it stay quiet on the
+original PR?
+
+### What I built
+
+- A reviewer interface. Input is a case (repo, title, diff). Output is a list
+  of comments with file, line, message, and optional severity.
+- Four adapters:
+  - a deterministic fake reviewer for tests and demos
+  - a plain-LLM baseline that talks to any OpenAI-compatible chat API
+  - a file importer so reviews from Grok Bot, a human, or an exported bot
+    log can be scored later
+  - a GitHub sandbox adapter for CodeRabbit / Copilot, with a dry-run and a
+    clear error when credentials are missing
+- Scoring that matches comments to ground-truth locations, then reports
+  recall, precision, clean-PR false alarms, per-operator and per-repo
+  breakdowns, and Wilson confidence intervals.
+- A CLI (`review`, `score`, `harness`) with parallel workers, a response
+  cache, rate limiting, and token/cost totals.
+
+### Why these choices
+
+**Hide the labels.** If the reviewer sees `wrong_variable-L3185` or
+`changed_file`, the benchmark is cheating. The harness therefore builds a
+`reviewer_payload` with an opaque `public_id` and never sends ground truth.
+
+**Clean PRs are part of the score.** A reviewer that comments on every added
+line will catch every injected bug and look perfect on recall. Running the
+same reviewer on the original PR shows the false alarms. The sample
+heuristic run is the teaching example: recall 1.0, precision about 0.05,
+clean false-alarm rate 1.0.
+
+**Location match first, language judge second.** Line matching is cheap,
+deterministic, and easy to audit. Whether the comment actually describes
+the bug is a separate, optional judge (`keyword` or `llm`) so a fuzzy
+language model is never the only label.
+
+**Wilson intervals, not just a percentage.** The sample has 15 bugs. A
+recall of 1.0 on 15 cases is not the same claim as 1.0 on 300 cases. The
+interval makes that visible.
+
+**OpenAI-compatible LLM adapter.** One HTTP client covers OpenAI, xAI, and
+other providers that speak `/chat/completions`. The API key comes from the
+environment. CI never needs a key because tests use a fake HTTP opener.
+
+**GitHub bots need a real PR.** Those products review GitHub, not a JSON
+blob. The adapter reconstructs the case in a sandbox repo, waits, and
+scrapes comments. That path needs a token with write access to a sandbox
+the owner controls. Until those secrets exist, the adapter fails loudly
+or runs as a dry-run.
+
+### How to rerun the demo
+
+```bash
+reviewbench harness --sample --reviewer fake
+```
+
+No API key is required. The committed output is in `results/sample/`.
+
+## 2027-01-01 — Hide week-1 reviewer_input labels from reviewers
+
+Week-1 validation wrote `reviewer_input.changed_file`, which is the same path
+as `ground_truth.file`. The harness already used only `reviewer_input.diff`,
+but it still handed each adapter the internal `ReviewCase`, whose `case_id`
+contains the operator and line and whose `kind` says whether a bug was
+injected. Reviewers now receive `for_reviewer()`: an opaque `public_id`, no
+kind, and no candidate id. A test walks every sample case and asserts those
+labels are absent from what the adapter sees.
+
+The mutation operators can also edit `def` headers and `->` annotations.
+That lives in week-1 injection code, so it is tracked as a separate issue
+rather than changed in this harness PR.

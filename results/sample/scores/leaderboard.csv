@@ -1,0 +1,2 @@
+reviewer,recall,precision,clean_false_alarm_rate,mutated_cases,clean_cases,bugs_caught,comments,tolerance,judge
+fake-heuristic,1.0,0.0511,1.0,15,8,15,1095,3,none
