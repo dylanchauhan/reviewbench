@@ -133,8 +133,10 @@ def summarize_run(results: list[ReviewResult], reviewer_name: str) -> dict[str, 
     errors = 0
     cached = 0
     comments = 0
+    latencies: list[float] = []
     for result in results:
         comments += len(result.comments)
+        latencies.append(float(result.latency_s or 0.0))
         if result.error:
             errors += 1
         if result.cached:
@@ -145,6 +147,7 @@ def summarize_run(results: list[ReviewResult], reviewer_name: str) -> dict[str, 
             if result.usage.estimated_cost_usd is not None:
                 cost += result.usage.estimated_cost_usd
                 cost_known = True
+    mean_latency = round(sum(latencies) / len(latencies), 4) if latencies else 0.0
     return {
         "reviewer": reviewer_name,
         "cases": len(results),
@@ -154,4 +157,5 @@ def summarize_run(results: list[ReviewResult], reviewer_name: str) -> dict[str, 
         "prompt_tokens": prompt_tokens,
         "completion_tokens": completion_tokens,
         "estimated_cost_usd": round(cost, 6) if cost_known else 0.0,
+        "mean_latency_s": mean_latency,
     }
