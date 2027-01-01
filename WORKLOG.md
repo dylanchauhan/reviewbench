@@ -80,6 +80,29 @@ The mutation operators can also edit `def` headers and `->` annotations.
 That lives in week-1 injection code, so it is tracked as a separate issue
 rather than changed in this harness PR.
 
+## 2027-01-01 — Skip function headers before full validation
+
+A review of the week-1 sample found mutations on `def` headers, for example
+`swap_args` rewriting `def partial_value(arg, given)` and `wrong_variable`
+renaming `_has_tornado`. Those edits can still fail tests, so the old validator
+kept them, but they are signature changes rather than the executable-body bugs
+ReviewBench is supposed to inject.
+
+The injector now refuses three kinds of lines:
+
+- function and class headers, including multi-line signatures
+- decorator lines
+- annotation-only statements such as `count: int`
+
+Eligibility uses the Python AST so a header that wraps across several lines is
+blocked as a unit. `_is_mutable_line` still rejects a `def` / `class` line if
+parsing fails. `flip_comparison` also ignores the `>` in `->`, so a return
+annotation cannot be rewritten as `>=`.
+
+This matters for the full validation run: the mutation set has to be regenerated
+after the fix, otherwise the benchmark would keep scoring reviewers on signature
+edits.
+
 ## 2027-01-01 — Full mutation validation
 
 Week 1 already collected real merged PRs, injected bugs into the lines those PRs

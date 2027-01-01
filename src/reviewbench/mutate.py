@@ -78,11 +78,13 @@ def generate_mutations(
 ) -> list[Mutation]:
     lines = source.splitlines()
     code_lines = _code_line_numbers(source)
+    blocked_lines = _non_body_line_numbers(source)
     eligible = [
         number
         for number in changed_lines
         if 1 <= number <= len(lines)
         and number in code_lines
+        and number not in blocked_lines
         and _is_mutable_line(lines[number - 1])
     ]
     found: list[Mutation] = []
@@ -153,8 +155,9 @@ def off_by_one(line: str, number: int, _lines: list[str]) -> Mutation | None:
 
 def flip_comparison(line: str, number: int, _lines: list[str]) -> Mutation | None:
     for old, new in COMPARISONS:
+        # Do not treat the `>` in a `->` return annotation as a comparison.
         pattern = (
-            rf"(?<![<>=!]){re.escape(old)}(?![=<])" if old in {"<", ">"} else re.escape(old)
+            rf"(?<![<>=!\-]){re.escape(old)}(?![=<])" if old in {"<", ">"} else re.escape(old)
         )
         if re.search(pattern, line):
             mutated = re.sub(pattern, new, line, count=1)
@@ -315,7 +318,39 @@ def _is_mutable_line(line: str) -> bool:
     stripped = line.strip()
     if not stripped or stripped.startswith("#"):
         return False
-    return not stripped.startswith(("import ", "from ", "@"))
+    if stripped.startswith(("import ", "from ", "@")):
+        return False
+    # Signature lines are declarations, not executable body bugs.
+    return not stripped.startswith(("def ", "async def ", "class "))
+
+
+def _non_body_line_numbers(source: str) -> set[int]:
+    """Return lines that belong to headers, decorators, or annotation-only statements."""
+    blocked: set[int] = set()
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        for index, line in enumerate(source.splitlines(), start=1):
+            stripped = line.lstrip()
+            if stripped.startswith(("def ", "async def ", "class ", "@")):
+                blocked.add(index)
+        return blocked
+
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            start = node.lineno
+            body = getattr(node, "body", None) or []
+            end = body[0].lineno - 1 if body else getattr(node, "end_lineno", start) or start
+            blocked.update(range(start, max(start, end) + 1))
+            for decorator in node.decorator_list:
+                dec_start = decorator.lineno
+                dec_end = getattr(decorator, "end_lineno", dec_start) or dec_start
+                blocked.update(range(dec_start, dec_end + 1))
+        elif isinstance(node, ast.AnnAssign) and node.value is None:
+            start = node.lineno
+            end = getattr(node, "end_lineno", start) or start
+            blocked.update(range(start, end + 1))
+    return blocked
 
 
 def _identifiers(line: str) -> list[str]:
