@@ -1,0 +1,48 @@
+{
+  "schema_version": "1.0.0",
+  "week": 1,
+  "collection": {
+    "prs_scanned": 366,
+    "candidates_kept": 104,
+    "rejected": {
+      "too_few_additions": 29,
+      "diff_too_small": 35,
+      "ci_failure": 11,
+      "ci_missing": 38,
+      "no_python_source": 119,
+      "diff_too_large": 28,
+      "ci_pending": 1,
+      "too_many_files": 1
+    },
+    "repos": {
+      "more-itertools/more-itertools": {"scanned": 33, "kept": 15},
+      "python-attrs/attrs": {"scanned": 38, "kept": 15},
+      "pypa/packaging": {"scanned": 25, "kept": 15},
+      "pallets/click": {"scanned": 48, "kept": 15},
+      "jd/tenacity": {"scanned": 41, "kept": 15},
+      "marshmallow-code/marshmallow": {"scanned": 80, "kept": 11},
+      "pallets/flask": {"scanned": 80, "kept": 3},
+      "pallets/werkzeug": {"scanned": 21, "kept": 15}
+    }
+  },
+  "injection": {
+    "candidates_read": 104,
+    "candidates_with_mutations": 96,
+    "mutations_generated": 294,
+    "skipped": {"no_applicable_operator": 8}
+  },
+  "smoke_validation": {
+    "candidates_considered": 8,
+    "mutations_considered": 18,
+    "mutations_validated": 15,
+    "unmutated_failed": 0,
+    "survived": 3,
+    "errors": 0,
+    "repos": [
+      "more-itertools/more-itertools",
+      "pypa/packaging",
+      "pallets/click",
+      "jd/tenacity"
+    ]
+  }
+}

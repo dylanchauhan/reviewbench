@@ -1,0 +1,58 @@
+# Starter source set for ReviewBench week 1.
+# These are pytest-based Python libraries with active PR history, CI on merge,
+# and test suites that are realistic to re-run during mutation validation.
+schema_version: "1.0.0"
+language: python
+
+defaults:
+  min_changed_lines: 4
+  min_additions: 3
+  max_changed_lines: 400
+  min_python_source_files: 1
+  max_files: 20
+  require_tests_changed_or_present: true
+  require_ci_success: true
+  scan_merged_prs: 80
+  max_candidates_per_repo: 15
+
+repos:
+  - name: more-itertools/more-itertools
+    install_commands:
+      - python -m pip install -e .
+      - python -m pip install pytest
+    test_command: python -m pytest -q
+  - name: python-attrs/attrs
+    install_commands:
+      - python -m pip install -e .
+      - python -m pip install pytest hypothesis pympler cloudpickle
+    test_command: python -m pytest -q
+  - name: pypa/packaging
+    install_commands:
+      - python -m pip install -e .
+      - python -m pip install pytest hypothesis pretend tomli_w pip
+    test_command: python -m pytest -q
+  - name: pallets/click
+    install_commands:
+      - python -m pip install -e .
+      - python -m pip install pytest
+    test_command: python -m pytest -q
+  - name: jd/tenacity
+    install_commands:
+      - python -m pip install -e .
+      - python -m pip install pytest tornado
+    test_command: python -m pytest -q
+  - name: marshmallow-code/marshmallow
+    install_commands:
+      - python -m pip install -e .
+      - python -m pip install pytest simplejson
+    test_command: python -m pytest -q
+  - name: pallets/flask
+    install_commands:
+      - python -m pip install -e .
+      - python -m pip install pytest
+    test_command: python -m pytest -q
+  - name: pallets/werkzeug
+    install_commands:
+      - python -m pip install -e .
+      - python -m pip install pytest
+    test_command: python -m pytest -q
