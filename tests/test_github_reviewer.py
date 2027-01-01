@@ -165,6 +165,11 @@ def test_sandbox_pr_metadata_is_neutral() -> None:
     assert CASE.public_id in meta["title"]
     assert meta["base_branch"].startswith("base-")
     assert meta["head_branch"].startswith("head-")
+    public = " ".join(meta.values())
+    assert CASE.repo not in public
+    assert f"#{CASE.pr_number}" not in public
+    assert "github.com" not in public.lower()
+    assert "pull/" not in public.lower()
 
 
 def test_coderabbit_posts_trigger_and_scrapes_inline_comments() -> None:

@@ -92,6 +92,18 @@ def main(argv: list[str] | None = None) -> int:
     packets.add_argument("--kept-only", action=argparse.BooleanOptionalAction, default=True)
     packets.add_argument("--limit", type=int, default=None)
     packets.add_argument("--sample", action="store_true")
+    packets.add_argument(
+        "--seed",
+        type=int,
+        default=20270101,
+        help="Shuffle seed recorded in export_manifest.json",
+    )
+    packets.add_argument(
+        "--isolate-siblings",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Also write batch_N.jsonl files with at most one packet per upstream PR",
+    )
 
     leaderboard = sub.add_parser(
         "leaderboard",
@@ -175,6 +187,8 @@ def main(argv: list[str] | None = None) -> int:
             include_clean=args.include_clean,
             kept_only=args.kept_only,
             limit=args.limit,
+            seed=args.seed,
+            isolate_siblings=args.isolate_siblings,
         )
         print(json.dumps(result, indent=2))
         return 0
