@@ -1,4 +1,4 @@
-"""Command-line interface for ReviewBench week 1."""
+"""Command-line interface for ReviewBench."""
 
 from __future__ import annotations
 
@@ -11,14 +11,20 @@ from pathlib import Path
 from reviewbench import SCHEMA_VERSION, __version__
 from reviewbench.collect import collect_candidates
 from reviewbench.dataset import read_jsonl, write_json
+from reviewbench.harness import run_reviewer
 from reviewbench.inject import inject_mutations
+from reviewbench.review_cases import load_review_cases
+from reviewbench.reviewers import ReviewerError, build_reviewer
+from reviewbench.scoring import score_reviews
 from reviewbench.validate import validate_mutations
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="reviewbench",
-        description="Collect real PRs, inject test-validated bugs, and write a versioned dataset.",
+        description=(
+            "Collect real PRs, inject test-validated bugs, run reviewers, and score results."
+        ),
     )
     parser.add_argument("--version", action="version", version=f"reviewbench {__version__}")
     parser.add_argument("-v", "--verbose", action="store_true")
@@ -58,6 +64,18 @@ def main(argv: list[str] | None = None) -> int:
     pipeline.add_argument("--timeout", type=int, default=180)
     pipeline.add_argument("--repo", action="append", dest="repos")
     pipeline.add_argument("--smoke", action="store_true", help="Small end-to-end run")
+
+    review = sub.add_parser("review", help="Run a reviewer over mutated and clean PRs")
+    _add_review_args(review)
+
+    score = sub.add_parser("score", help="Match review comments to ground-truth bugs")
+    _add_score_args(score)
+
+    harness = sub.add_parser("harness", help="Run a reviewer and score the results")
+    _add_review_args(harness)
+    harness.add_argument("--out-dir", type=Path, default=Path("data/work/harness"))
+    harness.add_argument("--tolerance", type=int, default=3)
+    harness.add_argument("--judge", choices=["none", "keyword", "llm"], default="none")
 
     stats = sub.add_parser("stats", help="Summarize a JSONL dataset")
     stats.add_argument("path", type=Path)
@@ -106,17 +124,177 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "pipeline":
         return _run_pipeline(args)
+    if args.command == "review":
+        try:
+            result = _run_review(args, out_path=args.out, stats_path=args.stats)
+        except ReviewerError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+        print(json.dumps(result, indent=2))
+        return 0
+    if args.command == "score":
+        try:
+            result = _run_score(args)
+        except ReviewerError as exc:
+            print(str(exc), file=sys.stderr)
+            return 2
+        print(json.dumps(result, indent=2))
+        return 0
+    if args.command == "harness":
+        return _run_harness(args)
     if args.command == "stats":
         print(json.dumps(_summarize(args.path), indent=2))
         return 0
     if args.command == "schema":
         payload = {
             "schema_version": SCHEMA_VERSION,
-            "record_types": ["candidate_pr", "mutated_pr"],
+            "record_types": [
+                "candidate_pr",
+                "mutated_pr",
+                "review_result",
+            ],
         }
         print(json.dumps(payload, indent=2) if args.json else SCHEMA_VERSION)
         return 0
     return 1
+
+
+def _add_review_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--reviewer",
+        default="fake",
+        help="fake, silent, llm, import, github, coderabbit, or copilot",
+    )
+    parser.add_argument("--mutations", type=Path, default=Path("data/work/validated.jsonl"))
+    parser.add_argument("--candidates", type=Path, default=Path("data/work/candidates.jsonl"))
+    parser.add_argument("--out", type=Path, default=Path("data/work/reviews.jsonl"))
+    parser.add_argument("--stats", type=Path, default=Path("data/work/review_stats.json"))
+    parser.add_argument("--include-clean", action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument("--kept-only", action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument("--limit", type=int, default=None)
+    parser.add_argument("--workers", type=int, default=4)
+    parser.add_argument("--min-interval", type=float, default=0.0)
+    parser.add_argument("--cache-dir", type=Path, default=Path(".reviewbench-cache/reviews"))
+    parser.add_argument("--fake-mode", choices=["heuristic", "silent"], default="heuristic")
+    parser.add_argument("--model", default=None)
+    parser.add_argument("--base-url", default=None)
+    parser.add_argument("--import-path", type=Path, default=None)
+    parser.add_argument("--bot-login", default=None)
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument(
+        "--sample",
+        action="store_true",
+        help="Use the committed data/sample dataset and a fake reviewer by default",
+    )
+
+
+def _add_score_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--reviews", type=Path, default=Path("data/work/reviews.jsonl"))
+    parser.add_argument("--mutations", type=Path, default=Path("data/work/validated.jsonl"))
+    parser.add_argument("--out-dir", type=Path, default=Path("data/work/scores"))
+    parser.add_argument("--tolerance", type=int, default=3)
+    parser.add_argument("--judge", choices=["none", "keyword", "llm"], default="none")
+    parser.add_argument("--sample", action="store_true")
+
+
+def _apply_sample_defaults(args: argparse.Namespace) -> None:
+    if not getattr(args, "sample", False):
+        return
+    sample = Path("data/sample")
+    if hasattr(args, "mutations"):
+        args.mutations = sample / "mutations.jsonl"
+    if hasattr(args, "candidates"):
+        args.candidates = sample / "candidates.jsonl"
+    command = getattr(args, "command", "")
+    if command == "review":
+        if args.out == Path("data/work/reviews.jsonl"):
+            args.out = Path("results/sample/reviews.jsonl")
+        if args.stats == Path("data/work/review_stats.json"):
+            args.stats = Path("results/sample/review_stats.json")
+    if command == "score":
+        if args.reviews == Path("data/work/reviews.jsonl"):
+            args.reviews = Path("results/sample/reviews.jsonl")
+        if args.out_dir == Path("data/work/scores"):
+            args.out_dir = Path("results/sample/scores")
+    if command == "harness" and args.out_dir == Path("data/work/harness"):
+        args.out_dir = Path("results/sample")
+
+
+def _run_review(
+    args: argparse.Namespace, *, out_path: Path, stats_path: Path
+) -> dict:
+    _apply_sample_defaults(args)
+    cases = load_review_cases(
+        args.mutations,
+        candidates_path=args.candidates if args.candidates.exists() else None,
+        include_clean=args.include_clean,
+        kept_only=args.kept_only,
+        limit=args.limit,
+    )
+    reviewer = build_reviewer(
+        args.reviewer,
+        fake_mode=args.fake_mode,
+        model=args.model,
+        base_url=args.base_url,
+        import_path=args.import_path,
+        bot_login=args.bot_login,
+        dry_run=args.dry_run,
+    )
+    cache_dir = None if args.reviewer in {"import", "file", "json"} else args.cache_dir
+    return run_reviewer(
+        cases,
+        reviewer,
+        out_path=out_path,
+        workers=args.workers,
+        min_interval_s=args.min_interval,
+        cache_dir=cache_dir,
+        stats_path=stats_path,
+    )
+
+
+def _run_score(args: argparse.Namespace) -> dict:
+    _apply_sample_defaults(args)
+    judge_fn = None
+    if args.judge == "llm":
+        from reviewbench.llm_judge import make_llm_judge
+
+        judge_fn = make_llm_judge()
+    return score_reviews(
+        args.reviews,
+        args.mutations,
+        out_dir=args.out_dir,
+        tolerance=args.tolerance,
+        judge=args.judge,
+        judge_fn=judge_fn,
+    )
+
+
+def _run_harness(args: argparse.Namespace) -> int:
+    _apply_sample_defaults(args)
+    out_dir: Path = args.out_dir
+    try:
+        review_stats = _run_review(
+            args,
+            out_path=out_dir / "reviews.jsonl",
+            stats_path=out_dir / "review_stats.json",
+        )
+        score_args = argparse.Namespace(
+            reviews=out_dir / "reviews.jsonl",
+            mutations=args.mutations,
+            out_dir=out_dir / "scores",
+            tolerance=args.tolerance,
+            judge=args.judge,
+            sample=False,
+            command="score",
+        )
+        score_stats = _run_score(score_args)
+    except ReviewerError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    summary = {"review": review_stats, "score": score_stats}
+    write_json(out_dir / "harness_summary.json", summary)
+    print(json.dumps(summary, indent=2))
+    return 0
 
 
 def _run_pipeline(args: argparse.Namespace) -> int:
