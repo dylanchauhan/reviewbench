@@ -110,6 +110,16 @@ def seek(
     assert body[0].line == 5
 
 
+def test_mutations_skip_signature_close_with_ellipsis_body() -> None:
+    source = '''\
+def load(
+    value: int,
+) -> int: ...
+'''
+    mutations = generate_mutations(source, changed_lines=[1, 2, 3], max_mutations=8)
+    assert mutations == []
+
+
 def test_flip_comparison_ignores_return_arrow() -> None:
     from reviewbench.mutate import flip_comparison
 

@@ -327,12 +327,13 @@ def _is_mutable_line(line: str) -> bool:
 def _non_body_line_numbers(source: str) -> set[int]:
     """Return lines that belong to headers, decorators, or annotation-only statements."""
     blocked: set[int] = set()
+    lines = source.splitlines()
     try:
         tree = ast.parse(source)
     except SyntaxError:
-        for index, line in enumerate(source.splitlines(), start=1):
+        for index, line in enumerate(lines, start=1):
             stripped = line.lstrip()
-            if stripped.startswith(("def ", "async def ", "class ", "@")):
+            if stripped.startswith(("def ", "async def ", "class ", "@", ")")):
                 blocked.add(index)
         return blocked
 
@@ -340,7 +341,7 @@ def _non_body_line_numbers(source: str) -> set[int]:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             start = node.lineno
             body = getattr(node, "body", None) or []
-            end = body[0].lineno - 1 if body else getattr(node, "end_lineno", start) or start
+            end = _header_end_line(node, body, lines)
             blocked.update(range(start, max(start, end) + 1))
             for decorator in node.decorator_list:
                 dec_start = decorator.lineno
@@ -350,7 +351,25 @@ def _non_body_line_numbers(source: str) -> set[int]:
             start = node.lineno
             end = getattr(node, "end_lineno", start) or start
             blocked.update(range(start, end + 1))
+    for index, line in enumerate(lines, start=1):
+        if line.lstrip().startswith(")"):
+            blocked.add(index)
     return blocked
+
+
+def _header_end_line(node: ast.AST, body: list[ast.stmt], lines: list[str]) -> int:
+    start = node.lineno
+    if not body:
+        return getattr(node, "end_lineno", start) or start
+    first = body[0]
+    # `def f(): return 1` and `) -> int: ...` keep a body statement on the header line.
+    if first.lineno == start:
+        return start
+    if 1 <= first.lineno <= len(lines):
+        prefix = lines[first.lineno - 1][: first.col_offset]
+        if prefix.rstrip().endswith(":"):
+            return first.lineno
+    return first.lineno - 1
 
 
 def _identifiers(line: str) -> list[str]:
