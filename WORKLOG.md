@@ -79,3 +79,68 @@ labels are absent from what the adapter sees.
 The mutation operators can also edit `def` headers and `->` annotations.
 That lives in week-1 injection code, so it is tracked as a separate issue
 rather than changed in this harness PR.
+
+## 2027-01-01 — Full mutation validation
+
+Week 1 already collected real merged PRs, injected bugs into the lines those PRs
+changed, and smoke-tested validation on 8 PRs. The smoke run kept 15 of 18
+mutations because the upstream tests failed on the mutated tree and passed on
+the original merge commit. About 276 generated mutations were still unvalidated,
+so the benchmark was not yet a complete dataset.
+
+This change finishes that missing step.
+
+### Why validation has to re-run the original tests
+
+A mutation is only a useful review target if it is a real behavioral bug. The
+keep rule is:
+
+1. the unmutated merge commit passes the repository's own tests
+2. the mutated tree fails those tests
+
+If the original tree already fails, the result is unusable: we cannot tell
+whether a later failure came from the injected bug. If the mutated tree still
+passes, the tests did not catch the change, so a reviewer cannot be scored
+against a test-backed label.
+
+### Why the validator needed more than a sequential loop
+
+The week-1 validator already cloned each repo, cached a virtualenv per merge
+commit, and applied one mutation at a time. That was enough for 18 mutations.
+A full run is hundreds of test suites, so four practical problems show up:
+
+- **Time.** Repositories are independent, so validation can run several repos at
+  once. Candidates from the *same* repo still share one checkout, so they stay
+  sequential. That is the safe form of parallelism here.
+- **Repeated installs.** Creating a virtualenv and installing a project is often
+  slower than the tests. The validator still caches one environment per
+  `(repo, merge SHA)` and now also shares a pip download cache.
+- **Hung commands.** A clone, install, or test run can stall. Each of those
+  steps now has a timeout, and a timeout is recorded as `timeout` rather than
+  being mixed in with surviving mutants.
+- **Interrupted runs.** A full validation can stop halfway. Each finished
+  mutation is appended to a checkpoint file. `--resume` skips IDs that already
+  have a result, so a restart does not redo completed work.
+
+### Why drop reasons are stored separately
+
+A rejected mutation is not always a surviving mutant. The stats now count:
+
+- `unmutated_failed`: the original merge commit did not pass
+- `survived`: the tests still passed after the mutation
+- `timeout`: clone, install, or tests exceeded the time limit
+- `install_failed`: the project environment could not be built
+- `clone_failed`: the repository checkout failed
+- `error`: anything else, such as a mutation that could not be applied
+
+Kill rate is `kept / (kept + survived)`. Mutations dropped for environment
+problems are left out of that ratio, because they never produced a clean
+test verdict.
+
+### Dataset files
+
+`data/work/` stays gitignored because it holds clones, virtualenvs, and scratch
+runs. The committed snapshot lives under `data/v1/` once the full run finishes:
+candidates, generated mutations, kept bugs, every validation outcome, and the
+final counts. Large pytest logs are trimmed in the committed copy so the repo
+stays reviewable; the keep/drop decision itself is stored on every record.
