@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
-from reviewbench.dataset import write_json, write_jsonl
+from reviewbench.dataset import append_jsonl, write_json
 from reviewbench.review_models import ReviewCase, ReviewResult
 from reviewbench.reviewers import Reviewer
 
@@ -103,22 +103,41 @@ def run_reviewer(
         cache.put(reviewer.name, case, result)
         return index, result
 
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text("", encoding="utf-8")
+    write_lock = threading.Lock()
+
+    def _record(index: int, case: ReviewCase, result: ReviewResult) -> None:
+        results[index] = result
+        with write_lock:
+            append_jsonl(out_path, result.to_dict())
+        if result.error:
+            LOGGER.error(
+                "Review failed for %s (%s): %s",
+                case.case_id,
+                result.reviewer,
+                result.error,
+            )
+        else:
+            LOGGER.info("Reviewed %s (%s)", case.case_id, result.reviewer)
+
     worker_count = max(1, workers)
     if worker_count == 1:
         for index, case in enumerate(cases):
             _, result = _one(index, case)
-            results[index] = result
-            LOGGER.info("Reviewed %s (%s)", case.case_id, result.reviewer)
+            _record(index, case, result)
     else:
         with ThreadPoolExecutor(max_workers=worker_count) as pool:
-            futures = [pool.submit(_one, index, case) for index, case in enumerate(cases)]
+            futures = {
+                pool.submit(_one, index, case): (index, case)
+                for index, case in enumerate(cases)
+            }
             for future in as_completed(futures):
-                index, result = future.result()
-                results[index] = result
-                LOGGER.info("Reviewed %s (%s)", result.case_id, result.reviewer)
+                index, case = futures[future]
+                _, result = future.result()
+                _record(index, case, result)
 
     finished = [item for item in results if item is not None]
-    write_jsonl(out_path, [item.to_dict() for item in finished])
     stats = summarize_run(finished, reviewer.name)
     if stats_path is not None:
         write_json(stats_path, stats)
@@ -133,8 +152,10 @@ def summarize_run(results: list[ReviewResult], reviewer_name: str) -> dict[str, 
     errors = 0
     cached = 0
     comments = 0
+    latencies: list[float] = []
     for result in results:
         comments += len(result.comments)
+        latencies.append(float(result.latency_s or 0.0))
         if result.error:
             errors += 1
         if result.cached:
@@ -145,6 +166,7 @@ def summarize_run(results: list[ReviewResult], reviewer_name: str) -> dict[str, 
             if result.usage.estimated_cost_usd is not None:
                 cost += result.usage.estimated_cost_usd
                 cost_known = True
+    mean_latency = round(sum(latencies) / len(latencies), 4) if latencies else 0.0
     return {
         "reviewer": reviewer_name,
         "cases": len(results),
@@ -154,4 +176,5 @@ def summarize_run(results: list[ReviewResult], reviewer_name: str) -> dict[str, 
         "prompt_tokens": prompt_tokens,
         "completion_tokens": completion_tokens,
         "estimated_cost_usd": round(cost, 6) if cost_known else 0.0,
+        "mean_latency_s": mean_latency,
     }

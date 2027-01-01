@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import json
 import os
+import ssl
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Any
+
+import certifi
 
 
 class GitHubError(RuntimeError):
@@ -24,6 +27,7 @@ class GitHubClient:
             )
         self.user_agent = user_agent
         self.api = "https://api.github.com"
+        self.ssl_context = ssl_context()
 
     def _headers(self, accept: str) -> dict[str, str]:
         return {
@@ -54,7 +58,9 @@ class GitHubClient:
                 headers["Content-Type"] = "application/json"
             req = urllib.request.Request(url, data=data, headers=headers, method=method)
             try:
-                with urllib.request.urlopen(req, timeout=60) as response:
+                with urllib.request.urlopen(
+                    req, timeout=60, context=self.ssl_context
+                ) as response:
                     body = response.read()
                     if raw:
                         return body.decode("utf-8", errors="replace")
@@ -105,7 +111,9 @@ class GitHubClient:
         for attempt in range(6):
             req = urllib.request.Request(url, headers=self._headers("application/vnd.github+json"))
             try:
-                with urllib.request.urlopen(req, timeout=60) as response:
+                with urllib.request.urlopen(
+                    req, timeout=60, context=self.ssl_context
+                ) as response:
                     payload = json.loads(response.read().decode("utf-8"))
                     return payload, response.headers
             except urllib.error.HTTPError as exc:
@@ -198,6 +206,30 @@ class GitHubClient:
             payload={"state": "closed"},
         )
 
+    def list_open_pulls(self, repo: str) -> list[dict[str, Any]]:
+        return self.paginate(
+            f"/repos/{repo}/pulls",
+            params={"state": "open", "sort": "updated", "direction": "desc"},
+        )
+
+    def find_open_pull(self, repo: str, *, head: str, base: str) -> dict[str, Any] | None:
+        for pull in self.list_open_pulls(repo):
+            pull_head = str((pull.get("head") or {}).get("ref") or "")
+            pull_base = str((pull.get("base") or {}).get("ref") or "")
+            if pull_head == head and pull_base == base:
+                return pull
+        return None
+
+    def ref_exists(self, repo: str, branch: str) -> bool:
+        encoded = urllib.parse.quote(branch, safe="")
+        try:
+            self.request(f"/repos/{repo}/git/ref/heads/{encoded}")
+            return True
+        except GitHubError as exc:
+            if " 404 " in str(exc):
+                return False
+            raise
+
     def list_review_comments(self, repo: str, number: int) -> list[dict[str, Any]]:
         return self.paginate(f"/repos/{repo}/pulls/{number}/comments")
 
@@ -206,6 +238,13 @@ class GitHubClient:
 
     def list_issue_comments(self, repo: str, number: int) -> list[dict[str, Any]]:
         return self.paginate(f"/repos/{repo}/issues/{number}/comments")
+
+    def create_issue_comment(self, repo: str, number: int, body: str) -> dict[str, Any]:
+        return self.request(
+            f"/repos/{repo}/issues/{number}/comments",
+            method="POST",
+            payload={"body": body},
+        )
 
     def get_repo(self, repo: str) -> dict[str, Any]:
         return self.request(f"/repos/{repo}")
@@ -220,6 +259,16 @@ class GitHubClient:
             if " 404 " in str(exc):
                 return False
             raise
+
+
+def ssl_context() -> ssl.SSLContext:
+    """Verify HTTPS with certifi unless SSL_CERT_FILE is already set.
+
+    python.org macOS builds often ship without a CA bundle, which makes
+    urllib fail with CERTIFICATE_VERIFY_FAILED.
+    """
+    cafile = os.environ.get("SSL_CERT_FILE") or certifi.where()
+    return ssl.create_default_context(cafile=cafile)
 
 
 def _next_link(link_header: str | None) -> str | None:

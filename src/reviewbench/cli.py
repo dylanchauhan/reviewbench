@@ -13,10 +13,14 @@ from reviewbench.collect import collect_candidates
 from reviewbench.dataset import read_jsonl, write_json
 from reviewbench.harness import run_reviewer
 from reviewbench.inject import inject_mutations
+from reviewbench.leaderboard import write_leaderboard
+from reviewbench.packets import export_review_packets
 from reviewbench.review_cases import load_review_cases
 from reviewbench.reviewers import ReviewerError, build_reviewer
 from reviewbench.scoring import score_reviews
 from reviewbench.validate import validate_mutations
+
+GITHUB_REVIEWERS = {"github", "github-bot", "coderabbit", "copilot"}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -83,6 +87,37 @@ def main(argv: list[str] | None = None) -> int:
     harness.add_argument("--out-dir", type=Path, default=Path("data/work/harness"))
     harness.add_argument("--tolerance", type=int, default=3)
     harness.add_argument("--judge", choices=["none", "keyword", "llm"], default="none")
+
+    packets = sub.add_parser(
+        "export-packets",
+        help="Write blind review packets and the import JSONL schema",
+    )
+    packets.add_argument("--mutations", type=Path, default=Path("data/work/validated.jsonl"))
+    packets.add_argument("--candidates", type=Path, default=Path("data/work/candidates.jsonl"))
+    packets.add_argument("--out-dir", type=Path, default=Path("results/review_packets"))
+    packets.add_argument("--include-clean", action=argparse.BooleanOptionalAction, default=True)
+    packets.add_argument("--kept-only", action=argparse.BooleanOptionalAction, default=True)
+    packets.add_argument("--limit", type=int, default=None)
+    packets.add_argument("--sample", action="store_true")
+    packets.add_argument(
+        "--seed",
+        type=int,
+        default=20270101,
+        help="Shuffle seed recorded in export_manifest.json",
+    )
+    packets.add_argument(
+        "--isolate-siblings",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Also write batch_N.jsonl files with at most one packet per upstream PR",
+    )
+
+    leaderboard = sub.add_parser(
+        "leaderboard",
+        help="Compare scored result files as markdown and CSV",
+    )
+    leaderboard.add_argument("results", nargs="+", type=Path)
+    leaderboard.add_argument("--out-dir", type=Path, default=Path("results/leaderboard"))
 
     stats = sub.add_parser("stats", help="Summarize a JSONL dataset")
     stats.add_argument("path", type=Path)
@@ -154,6 +189,26 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "harness":
         return _run_harness(args)
+    if args.command == "export-packets":
+        _apply_sample_defaults(args)
+        candidates = args.candidates if args.candidates.exists() else None
+        result = export_review_packets(
+            args.mutations,
+            candidates_path=candidates,
+            out_dir=args.out_dir,
+            include_clean=args.include_clean,
+            kept_only=args.kept_only,
+            limit=args.limit,
+            seed=args.seed,
+            isolate_siblings=args.isolate_siblings,
+        )
+        print(json.dumps(result, indent=2))
+        return 0
+    if args.command == "leaderboard":
+        result = write_leaderboard(args.results, out_dir=args.out_dir)
+        print(json.dumps({k: v for k, v in result.items() if k != "rows"}, indent=2))
+        print((args.out_dir / "leaderboard.md").read_text(encoding="utf-8"))
+        return 1 if result.get("skipped") else 0
     if args.command == "stats":
         print(json.dumps(_summarize(args.path), indent=2))
         return 0
@@ -164,6 +219,7 @@ def main(argv: list[str] | None = None) -> int:
                 "candidate_pr",
                 "mutated_pr",
                 "review_result",
+                "review_packet",
             ],
         }
         print(json.dumps(payload, indent=2) if args.json else SCHEMA_VERSION)
@@ -230,6 +286,8 @@ def _apply_sample_defaults(args: argparse.Namespace) -> None:
             args.out_dir = Path("results/sample/scores")
     if command == "harness" and args.out_dir == Path("data/work/harness"):
         args.out_dir = Path("results/sample")
+    if command == "export-packets" and args.out_dir == Path("results/review_packets"):
+        args.out_dir = Path("results/review_packets/sample")
 
 
 def _run_review(
@@ -253,11 +311,14 @@ def _run_review(
         dry_run=args.dry_run,
     )
     cache_dir = None if args.reviewer in {"import", "file", "json"} else args.cache_dir
+    workers = args.workers
+    if args.reviewer.strip().lower() in GITHUB_REVIEWERS and workers == 4:
+        workers = 1
     return run_reviewer(
         cases,
         reviewer,
         out_path=out_path,
-        workers=args.workers,
+        workers=workers,
         min_interval_s=args.min_interval,
         cache_dir=cache_dir,
         stats_path=stats_path,
@@ -299,6 +360,16 @@ def _run_harness(args: argparse.Namespace) -> int:
             sample=False,
             command="score",
         )
+        if int(review_stats.get("errors") or 0) > 0:
+            summary = {"review": review_stats, "score": None}
+            write_json(out_dir / "harness_summary.json", summary)
+            print(json.dumps(summary, indent=2))
+            print(
+                f"{review_stats['errors']} case(s) failed; refusing to score empty reviews. "
+                f"See {out_dir / 'reviews.jsonl'}",
+                file=sys.stderr,
+            )
+            return 1
         score_stats = _run_score(score_args)
     except ReviewerError as exc:
         print(str(exc), file=sys.stderr)

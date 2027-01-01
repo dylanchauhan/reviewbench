@@ -1,0 +1,1 @@
+{"reviewer": "fake-silent", "recall": 0.0, "precision": null, "clean_false_alarm_rate": 0.0, "mutated_cases": 15, "clean_cases": 8, "bugs_caught": 0, "comments": 0, "tolerance": 3, "judge": "none"}

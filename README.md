@@ -9,9 +9,9 @@ Ground truth comes from real PRs and real test results. Model opinions are never
 used as labels.
 
 This repository implements collection, diff-local bug injection, full
-test-backed validation, and a week-2 reviewer harness. The validated benchmark
-is in [`data/v1/`](data/v1/). Later work adds comparison runs, a daily rerun,
-and a leaderboard.
+test-backed validation, a reviewer harness, blind review packets, and a
+comparison table. The validated benchmark is in [`data/v1/`](data/v1/).
+Later work adds comparison runs on that full set and a daily rerun.
 
 ## Pipeline
 
@@ -218,8 +218,8 @@ GitHub Actions runs the same lint and test commands on Python 3.11 and 3.12.
 ## Next steps
 
 - Add a Docker runner for repositories whose tests need extra system packages
-- Run the LLM baseline and imported reviews on the full validated set
-- Publish a leaderboard from the score CSV
+- Run the LLM baseline, imported reviews, and CodeRabbit on the full `data/v1` set
+- Keep the comparison table updated as those scored runs land
 
 ## Week-2 reviewer harness
 
@@ -298,4 +298,73 @@ On the 15 kept sample mutations and 8 clean PRs it caught every injected bug
 (recall 1.0) with precision 0.051 and a clean false-alarm rate of 1.0. That
 reviewer is a plumbing check. A useful reviewer has to keep recall high without
 commenting on every added line.
+
+## Week-3 real reviewers, blind packets, and comparison tables
+
+Week 3 runs reviewers that do not need an LLM API key: CodeRabbit on the
+sandbox, and an external reviewer that reads unlabeled packets.
+
+### CodeRabbit
+
+CodeRabbit reviews a GitHub pull request, not a JSON blob. The adapter rebuilds
+each sample case on
+[`dylanchauhan/reviewbench-sandbox`](https://github.com/dylanchauhan/reviewbench-sandbox),
+posts `@coderabbitai review`, waits for the COMMENTED review, and scrapes
+inline comments. Details and the required token are in
+[`docs/github-reviewers.md`](docs/github-reviewers.md).
+
+This cloud environment can write to `reviewbench` and cannot write to the
+sandbox. From the owner's Mac, with `gh` logged in:
+
+```bash
+./scripts/run_coderabbit_sample.sh
+```
+
+Copilot remains pending until the GitHub plan includes code review.
+
+If a Mac run fails with `SSL: CERTIFICATE_VERIFY_FAILED` / `unable to get
+local issuer certificate`, the python.org macOS build has no CA bundle.
+Reinstall with `pip install -e ".[dev]"` so `certifi` is present, or:
+
+```bash
+export SSL_CERT_FILE=$(python -m certifi)
+```
+
+### Blind packets
+
+```bash
+reviewbench export-packets --sample
+```
+
+That writes shuffled packets under
+[`results/review_packets/sample/`](results/review_packets/sample/), plus
+isolated `batch_N.jsonl` files. Review each case in an independent context.
+Do not give an external reviewer the full `packets.jsonl` file: sibling
+packets from the same upstream PR can be diffed against each other.
+`--seed` records the shuffle. `--isolate-siblings` is on by default.
+Packets omit `merge_sha` and `pr_number`. Returned reviews are
+JSONL keyed by `public_id`:
+
+```json
+{"case_id": "0123456789ab", "comments": [{"file": "pkg/mod.py", "line": 12, "message": "This index is off by one.", "severity": "warning"}]}
+```
+
+### Comparison table
+
+```bash
+reviewbench leaderboard results/sample results/sample-silent --out-dir results/leaderboard
+```
+
+The command writes markdown for the README and CSV for a later sheet. Columns
+are reviewer, recall, precision, clean false-alarm rate, confidence intervals,
+n, cost, and latency.
+
+Sample comparison of the two no-key plumbing reviewers:
+
+| Reviewer | Recall | Precision | Clean FAR | n | Cost (USD) | Latency (s) |
+| --- | --- | --- | --- | --- | --- | --- |
+| fake-heuristic | 1 [0.7961, 1] | 0.0511 [0.0396, 0.0658] | 1 [0.6756, 1] | 23 | 0 | 0.0004 |
+| fake-silent | 0 [0, 0.2039] |  | 0 [0, 0.3244] | 23 | 0 | 0 |
+
+The same table is committed under [`results/leaderboard/`](results/leaderboard/).
 
