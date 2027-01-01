@@ -280,10 +280,10 @@ reviewbench harness --sample --reviewer silent --out-dir results/sample-silent
 Run and score separately:
 
 ```bash
-reviewbench review --reviewer llm --mutations data/work/validated.jsonl \
-  --candidates data/work/candidates.jsonl --out data/work/reviews.jsonl
+reviewbench review --reviewer llm --mutations data/v1/validated.jsonl \
+  --candidates data/v1/candidates.jsonl --out data/work/reviews.jsonl
 reviewbench score --reviews data/work/reviews.jsonl \
-  --mutations data/work/validated.jsonl --out-dir data/work/scores
+  --mutations data/v1/validated.jsonl --out-dir data/work/scores
 ```
 
 Import reviews produced elsewhere:
