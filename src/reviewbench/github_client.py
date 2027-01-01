@@ -198,6 +198,20 @@ class GitHubClient:
             payload={"state": "closed"},
         )
 
+    def list_open_pulls(self, repo: str) -> list[dict[str, Any]]:
+        return self.paginate(
+            f"/repos/{repo}/pulls",
+            params={"state": "open", "sort": "updated", "direction": "desc"},
+        )
+
+    def find_open_pull(self, repo: str, *, head: str, base: str) -> dict[str, Any] | None:
+        for pull in self.list_open_pulls(repo):
+            pull_head = str((pull.get("head") or {}).get("ref") or "")
+            pull_base = str((pull.get("base") or {}).get("ref") or "")
+            if pull_head == head and pull_base == base:
+                return pull
+        return None
+
     def list_review_comments(self, repo: str, number: int) -> list[dict[str, Any]]:
         return self.paginate(f"/repos/{repo}/pulls/{number}/comments")
 
@@ -206,6 +220,13 @@ class GitHubClient:
 
     def list_issue_comments(self, repo: str, number: int) -> list[dict[str, Any]]:
         return self.paginate(f"/repos/{repo}/issues/{number}/comments")
+
+    def create_issue_comment(self, repo: str, number: int, body: str) -> dict[str, Any]:
+        return self.request(
+            f"/repos/{repo}/issues/{number}/comments",
+            method="POST",
+            payload={"body": body},
+        )
 
     def get_repo(self, repo: str) -> dict[str, Any]:
         return self.request(f"/repos/{repo}")

@@ -4,6 +4,10 @@ The live path reconstructs each case as a pull request in a sandbox repository
 the owner controls, waits for the bot, and scrapes review comments through the
 GitHub API. When credentials or the sandbox are missing, construction fails
 with a message that names the required environment variables.
+
+CodeRabbit's free OSS plan does not review a new PR until someone comments
+`@coderabbitai review`. The adapter posts that trigger, then waits for a
+COMMENTED review and scrapes inline comments.
 """
 
 from __future__ import annotations
@@ -13,6 +17,7 @@ import os
 import re
 import subprocess
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from reviewbench.github_client import GitHubClient, GitHubError
@@ -36,6 +41,25 @@ BOT_ALIASES = {
     ),
 }
 
+CODERABBIT_TRIGGER = "@coderabbitai review"
+CODERABBIT_SKIP_MARKERS = (
+    "review skipped",
+    "review was skipped",
+    "automatic reviews are disabled",
+)
+FORBIDDEN_PUBLIC_WORDS = (
+    "mutation",
+    "mutated",
+    "bug",
+    "clean",
+    "reviewbench",
+    "ground_truth",
+    "ground-truth",
+)
+DEFAULT_WAIT_S = 180
+CODERABBIT_WAIT_S = 420
+TRIGGER_GRACE_S = 45
+
 
 class GitHubBotReviewer:
     """Open a sandbox PR for each case and collect the bot's review comments."""
@@ -47,10 +71,13 @@ class GitHubBotReviewer:
         sandbox_repo: str,
         bot_login: str,
         cache_dir: Path,
-        wait_s: int = 180,
+        wait_s: int = DEFAULT_WAIT_S,
         poll_s: int = 10,
         dry_run: bool = False,
         token: str = "",
+        sleep: Callable[[float], None] | None = None,
+        monotonic: Callable[[], float] | None = None,
+        prepare_branches: Callable[..., None] | None = None,
     ) -> None:
         self.client = client
         self.sandbox_repo = sandbox_repo
@@ -60,6 +87,9 @@ class GitHubBotReviewer:
         self.poll_s = poll_s
         self.dry_run = dry_run
         self.token = token
+        self.sleep = sleep or time.sleep
+        self.monotonic = monotonic or time.monotonic
+        self.prepare_branches = prepare_branches or _prepare_and_push_case
         self.name = f"github:{bot_login}"
 
     @classmethod
@@ -78,24 +108,28 @@ class GitHubBotReviewer:
             raise ReviewerError(
                 "GitHub-integrated reviewers need credentials. Missing: "
                 + ", ".join(missing)
-                + ". Set GITHUB_TOKEN with repo access to a sandbox you own, "
+                + ". Set GITHUB_TOKEN with repo write access to the sandbox, "
                 "REVIEWBENCH_SANDBOX_REPO=owner/name, and "
                 "REVIEWBENCH_GITHUB_REVIEWER to the bot login "
                 "(coderabbitai or copilot-pull-request-reviewer)."
             )
         client = GitHubClient(token=token) if token and not dry_run else None
+        default_wait = (
+            CODERABBIT_WAIT_S if _is_coderabbit(login or "coderabbitai") else DEFAULT_WAIT_S
+        )
         return cls(
             client=client,
             sandbox_repo=sandbox or "OWNER/SANDBOX",
             bot_login=login or "coderabbitai",
             cache_dir=cache_dir or Path(".reviewbench-cache/github-reviewer"),
-            wait_s=int(os.environ.get("REVIEWBENCH_GITHUB_WAIT_S", "180")),
+            wait_s=int(os.environ.get("REVIEWBENCH_GITHUB_WAIT_S", str(default_wait))),
+            poll_s=int(os.environ.get("REVIEWBENCH_GITHUB_POLL_S", "10")),
             dry_run=dry_run or bool(missing),
             token=token,
         )
 
     def review(self, case: ReviewCase) -> ReviewResult:
-        started = time.monotonic()
+        started = self.monotonic()
         if self.dry_run or self.client is None:
             plan = sandbox_plan(case, self.sandbox_repo, self.bot_login)
             return ReviewResult(
@@ -105,7 +139,7 @@ class GitHubBotReviewer:
                 kind=case.kind,
                 repo=case.repo,
                 candidate_id=case.candidate_id,
-                latency_s=round(time.monotonic() - started, 4),
+                latency_s=round(self.monotonic() - started, 4),
                 error="dry-run: " + plan,
             )
         try:
@@ -117,7 +151,7 @@ class GitHubBotReviewer:
                 kind=case.kind,
                 repo=case.repo,
                 candidate_id=case.candidate_id,
-                latency_s=round(time.monotonic() - started, 4),
+                latency_s=round(self.monotonic() - started, 4),
             )
         except Exception as exc:  # noqa: BLE001
             return ReviewResult(
@@ -127,52 +161,86 @@ class GitHubBotReviewer:
                 kind=case.kind,
                 repo=case.repo,
                 candidate_id=case.candidate_id,
-                latency_s=round(time.monotonic() - started, 4),
+                latency_s=round(self.monotonic() - started, 4),
                 error=str(exc),
             )
 
     def _review_live(self, case: ReviewCase) -> list[ReviewComment]:
         assert self.client is not None
-        repo_dir = _ensure_source_clone(case.repo, self.cache_dir)
-        slug = _slug(case.public_id)
-        base_branch = f"rb-base-{slug}"
-        head_branch = f"rb-head-{slug}"
-        _prepare_case_branches(repo_dir, case, base_branch, head_branch)
-        remote = _sandbox_remote(self.sandbox_repo, self.token)
-        _git(repo_dir, ["push", "--force", remote, f"{base_branch}:{base_branch}"])
-        _git(repo_dir, ["push", "--force", remote, f"{head_branch}:{head_branch}"])
-        pull = self.client.create_pull(
+        meta = sandbox_pr_metadata(case.public_id)
+        _assert_neutral_public_text(meta)
+        self.prepare_branches(
+            case,
+            cache_dir=self.cache_dir,
+            sandbox_repo=self.sandbox_repo,
+            token=self.token,
+            base_branch=meta["base_branch"],
+            head_branch=meta["head_branch"],
+            commit_message=meta["commit_message"],
+        )
+        pull = _open_or_reuse_pull(
+            self.client,
             self.sandbox_repo,
-            title=f"[ReviewBench] {case.repo}#{case.pr_number} {case.public_id}",
-            head=head_branch,
-            base=base_branch,
-            body=(
-                "Automated ReviewBench case. This pull request reconstructs a "
-                "diff so a GitHub review bot can comment on it.\n"
-            ),
+            title=meta["title"],
+            head=meta["head_branch"],
+            base=meta["base_branch"],
+            body=meta["body"],
         )
         number = int(pull["number"])
         try:
-            raw_comments = self._wait_for_bot(number)
+            if _is_coderabbit(self.bot_login):
+                return self._wait_for_coderabbit(number)
+            return self._wait_for_bot_comments(number)
         finally:
             try:
                 self.client.close_pull(self.sandbox_repo, number)
             except GitHubError:
                 LOGGER.warning("Could not close sandbox PR %s#%s", self.sandbox_repo, number)
-        return raw_comments
 
-    def _wait_for_bot(self, number: int) -> list[ReviewComment]:
+    def _wait_for_coderabbit(self, number: int) -> list[ReviewComment]:
         assert self.client is not None
-        deadline = time.monotonic() + self.wait_s
+        deadline = self.monotonic() + self.wait_s
+        opened = self.monotonic()
+        triggered = False
+        while self.monotonic() < deadline:
+            if _bot_review_submitted(self.client, self.sandbox_repo, number, self.bot_login):
+                return scrape_inline_bot_comments(
+                    self.client, self.sandbox_repo, number, self.bot_login
+                )
+            if not triggered:
+                skipped = _coderabbit_skipped(
+                    self.client, self.sandbox_repo, number, self.bot_login
+                )
+                waited = self.monotonic() - opened
+                if skipped or waited >= TRIGGER_GRACE_S:
+                    self.client.create_issue_comment(
+                        self.sandbox_repo, number, CODERABBIT_TRIGGER
+                    )
+                    triggered = True
+                    LOGGER.info("Posted %s on %s#%s", CODERABBIT_TRIGGER, self.sandbox_repo, number)
+            self.sleep(self.poll_s)
+        raise TimeoutError(
+            f"Timed out after {self.wait_s}s waiting for {self.bot_login} to review "
+            f"{self.sandbox_repo}#{number}"
+        )
+
+    def _wait_for_bot_comments(self, number: int) -> list[ReviewComment]:
+        assert self.client is not None
+        deadline = self.monotonic() + self.wait_s
         collected: list[ReviewComment] = []
-        while time.monotonic() < deadline:
+        while self.monotonic() < deadline:
             collected = scrape_bot_comments(
                 self.client, self.sandbox_repo, number, self.bot_login
             )
             if collected:
                 return collected
-            time.sleep(self.poll_s)
-        return collected
+            if _bot_review_submitted(self.client, self.sandbox_repo, number, self.bot_login):
+                return collected
+            self.sleep(self.poll_s)
+        raise TimeoutError(
+            f"Timed out after {self.wait_s}s waiting for {self.bot_login} to review "
+            f"{self.sandbox_repo}#{number}"
+        )
 
 
 def missing_github_credentials(*, token: str, sandbox: str, bot_login: str) -> list[str]:
@@ -187,13 +255,29 @@ def missing_github_credentials(*, token: str, sandbox: str, bot_login: str) -> l
 
 
 def sandbox_plan(case: ReviewCase, sandbox_repo: str, bot_login: str) -> str:
+    trigger = ""
+    if _is_coderabbit(bot_login):
+        trigger = f", comment `{CODERABBIT_TRIGGER}`,"
     return (
-        f"clone {case.repo}, apply case diff onto {case.base_sha}, push base/head "
-        f"branches to {sandbox_repo}, open a PR, wait for {bot_login}, scrape comments"
+        f"clone {case.repo}, apply case diff onto {case.base_sha}, push public_id "
+        f"branches to {sandbox_repo}, open a neutral PR{trigger} wait for {bot_login}, "
+        "scrape inline comments"
     )
 
 
-def scrape_bot_comments(
+def sandbox_pr_metadata(public_id: str) -> dict[str, str]:
+    """Neutral sandbox labels derived only from the opaque public id."""
+    slug = _slug(public_id)
+    return {
+        "base_branch": f"base-{slug}",
+        "head_branch": f"head-{slug}",
+        "title": f"Changes {slug}",
+        "body": "Please review the changes in this pull request.\n",
+        "commit_message": f"Update {slug}",
+    }
+
+
+def scrape_inline_bot_comments(
     client: GitHubClient, repo: str, number: int, bot_login: str
 ) -> list[ReviewComment]:
     aliases = _aliases_for(bot_login)
@@ -210,8 +294,16 @@ def scrape_bot_comments(
                 severity=None,
             )
         )
+    return comments
+
+
+def scrape_bot_comments(
+    client: GitHubClient, repo: str, number: int, bot_login: str
+) -> list[ReviewComment]:
+    comments = scrape_inline_bot_comments(client, repo, number, bot_login)
     if comments:
         return comments
+    aliases = _aliases_for(bot_login)
     for review in client.list_reviews(repo, number):
         login = ((review.get("user") or {}).get("login") or "").lower()
         if login not in aliases:
@@ -220,6 +312,56 @@ def scrape_bot_comments(
         if body:
             comments.append(ReviewComment(file="", message=body, line=None))
     return comments
+
+
+def _open_or_reuse_pull(
+    client: GitHubClient,
+    repo: str,
+    *,
+    title: str,
+    head: str,
+    base: str,
+    body: str,
+) -> dict:
+    try:
+        return client.create_pull(repo, title=title, head=head, base=base, body=body)
+    except GitHubError:
+        existing = client.find_open_pull(repo, head=head, base=base)
+        if existing is None:
+            raise
+        LOGGER.info("Reusing open sandbox PR %s#%s", repo, existing.get("number"))
+        return existing
+
+
+def _bot_review_submitted(
+    client: GitHubClient, repo: str, number: int, bot_login: str
+) -> bool:
+    aliases = _aliases_for(bot_login)
+    for review in client.list_reviews(repo, number):
+        login = ((review.get("user") or {}).get("login") or "").lower()
+        if login in aliases:
+            return True
+    return False
+
+
+def _coderabbit_skipped(
+    client: GitHubClient, repo: str, number: int, bot_login: str
+) -> bool:
+    aliases = _aliases_for(bot_login)
+    for item in client.list_issue_comments(repo, number):
+        login = ((item.get("user") or {}).get("login") or "").lower()
+        if login not in aliases:
+            continue
+        body = str(item.get("body") or "").lower()
+        if any(marker in body for marker in CODERABBIT_SKIP_MARKERS):
+            return True
+    return False
+
+
+def _is_coderabbit(bot_login: str) -> bool:
+    lowered = (bot_login or "").lower()
+    aliases = {name.lower() for name in BOT_ALIASES["coderabbit"]}
+    return lowered in aliases or lowered == "coderabbit"
 
 
 def _aliases_for(bot_login: str) -> set[str]:
@@ -233,6 +375,30 @@ def _aliases_for(bot_login: str) -> set[str]:
     return aliases
 
 
+def _assert_neutral_public_text(meta: dict[str, str]) -> None:
+    blob = " ".join(meta.values()).lower()
+    for word in FORBIDDEN_PUBLIC_WORDS:
+        if word in blob:
+            raise RuntimeError(f"Sandbox PR metadata leaked the word {word!r}")
+
+
+def _prepare_and_push_case(
+    case: ReviewCase,
+    *,
+    cache_dir: Path,
+    sandbox_repo: str,
+    token: str,
+    base_branch: str,
+    head_branch: str,
+    commit_message: str,
+) -> None:
+    repo_dir = _ensure_source_clone(case.repo, cache_dir)
+    _prepare_case_branches(repo_dir, case, base_branch, head_branch, commit_message)
+    remote = _sandbox_remote(sandbox_repo, token)
+    _git(repo_dir, ["push", "--force", remote, f"{base_branch}:{base_branch}"])
+    _git(repo_dir, ["push", "--force", remote, f"{head_branch}:{head_branch}"])
+
+
 def _ensure_source_clone(repo: str, cache_dir: Path) -> Path:
     repo_dir = (cache_dir / "repos" / repo.replace("/", "__")).resolve()
     if not (repo_dir / ".git").exists():
@@ -242,7 +408,11 @@ def _ensure_source_clone(repo: str, cache_dir: Path) -> Path:
 
 
 def _prepare_case_branches(
-    repo_dir: Path, case: ReviewCase, base_branch: str, head_branch: str
+    repo_dir: Path,
+    case: ReviewCase,
+    base_branch: str,
+    head_branch: str,
+    commit_message: str,
 ) -> None:
     _git(repo_dir, ["fetch", "origin", case.base_sha])
     _git(repo_dir, ["checkout", "--force", case.base_sha])
@@ -260,15 +430,15 @@ def _prepare_case_branches(
     )
     patch_path.unlink(missing_ok=True)
     if applied.returncode != 0:
-        raise RuntimeError(f"Could not apply case diff for {case.case_id}: {applied.stderr}")
+        raise RuntimeError(f"Could not apply case diff for {case.public_id}: {applied.stderr}")
     _git(repo_dir, ["add", "-A"])
     env = os.environ.copy()
-    env.setdefault("GIT_AUTHOR_NAME", "ReviewBench")
-    env.setdefault("GIT_AUTHOR_EMAIL", "reviewbench@example.invalid")
-    env.setdefault("GIT_COMMITTER_NAME", "ReviewBench")
-    env.setdefault("GIT_COMMITTER_EMAIL", "reviewbench@example.invalid")
+    env.setdefault("GIT_AUTHOR_NAME", "Contributor")
+    env.setdefault("GIT_AUTHOR_EMAIL", "contributor@example.invalid")
+    env.setdefault("GIT_COMMITTER_NAME", "Contributor")
+    env.setdefault("GIT_COMMITTER_EMAIL", "contributor@example.invalid")
     _run(
-        ["git", "commit", "--allow-empty", "-m", f"ReviewBench case {case.public_id}"],
+        ["git", "commit", "--allow-empty", "-m", commit_message],
         cwd=repo_dir,
         env=env,
     )
