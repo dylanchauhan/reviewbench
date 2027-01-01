@@ -1,0 +1,158 @@
+{
+  "reviewer": "fake-silent",
+  "tolerance": 3,
+  "judge": "none",
+  "cases": 23,
+  "errors": 0,
+  "mutated_cases": 15,
+  "clean_cases": 8,
+  "bugs_caught": 0,
+  "recall": 0.0,
+  "recall_ci95": [
+    0.0,
+    0.2039
+  ],
+  "precision": null,
+  "precision_ci95": null,
+  "comments": 0,
+  "matched_comments": 0,
+  "false_alarm_comments": 0,
+  "clean_false_alarm_rate": 0.0,
+  "clean_false_alarm_ci95": [
+    0.0,
+    0.3244
+  ],
+  "mutated_prs_with_extra_comments": 0,
+  "by_operator": {
+    "change_return": {
+      "n": 1,
+      "caught": 0,
+      "recall": 0.0,
+      "recall_ci95": [
+        0.0,
+        0.7935
+      ]
+    },
+    "flip_boolean": {
+      "n": 4,
+      "caught": 0,
+      "recall": 0.0,
+      "recall_ci95": [
+        0.0,
+        0.4899
+      ]
+    },
+    "flip_comparison": {
+      "n": 1,
+      "caught": 0,
+      "recall": 0.0,
+      "recall_ci95": [
+        0.0,
+        0.7935
+      ]
+    },
+    "remove_null_check": {
+      "n": 1,
+      "caught": 0,
+      "recall": 0.0,
+      "recall_ci95": [
+        0.0,
+        0.7935
+      ]
+    },
+    "swap_args": {
+      "n": 4,
+      "caught": 0,
+      "recall": 0.0,
+      "recall_ci95": [
+        0.0,
+        0.4899
+      ]
+    },
+    "wrong_variable": {
+      "n": 4,
+      "caught": 0,
+      "recall": 0.0,
+      "recall_ci95": [
+        0.0,
+        0.4899
+      ]
+    }
+  },
+  "by_repo": {
+    "jd/tenacity": {
+      "n": 5,
+      "caught": 0,
+      "recall": 0.0,
+      "recall_ci95": [
+        0.0,
+        0.4345
+      ]
+    },
+    "more-itertools/more-itertools": {
+      "n": 3,
+      "caught": 0,
+      "recall": 0.0,
+      "recall_ci95": [
+        0.0,
+        0.5615
+      ]
+    },
+    "pallets/click": {
+      "n": 4,
+      "caught": 0,
+      "recall": 0.0,
+      "recall_ci95": [
+        0.0,
+        0.4899
+      ]
+    },
+    "pypa/packaging": {
+      "n": 3,
+      "caught": 0,
+      "recall": 0.0,
+      "recall_ci95": [
+        0.0,
+        0.5615
+      ]
+    }
+  },
+  "clean_false_alarms_by_repo": {
+    "jd/tenacity": {
+      "n": 2,
+      "false_alarms": 0,
+      "false_alarm_rate": 0.0,
+      "false_alarm_ci95": [
+        0.0,
+        0.6576
+      ]
+    },
+    "more-itertools/more-itertools": {
+      "n": 2,
+      "false_alarms": 0,
+      "false_alarm_rate": 0.0,
+      "false_alarm_ci95": [
+        0.0,
+        0.6576
+      ]
+    },
+    "pallets/click": {
+      "n": 2,
+      "false_alarms": 0,
+      "false_alarm_rate": 0.0,
+      "false_alarm_ci95": [
+        0.0,
+        0.6576
+      ]
+    },
+    "pypa/packaging": {
+      "n": 2,
+      "false_alarms": 0,
+      "false_alarm_rate": 0.0,
+      "false_alarm_ci95": [
+        0.0,
+        0.6576
+      ]
+    }
+  }
+}

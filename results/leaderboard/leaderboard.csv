@@ -1,0 +1,3 @@
+reviewer,recall,recall_ci95,precision,precision_ci95,clean_false_alarm_rate,clean_false_alarm_ci95,n,mutated_cases,clean_cases,cost_usd,latency_s
+fake-heuristic,1.0,"[0.7961, 1.0]",0.0511,"[0.0396, 0.0658]",1.0,"[0.6756, 1.0]",23,15,8,0.0,0.0004
+fake-silent,0.0,"[0.0, 0.2039]",,,0.0,"[0.0, 0.3244]",23,15,8,0.0,0.0

@@ -1,0 +1,22 @@
+{
+  "schema_version": "1.0.0",
+  "format": "jsonl",
+  "description": "One JSON object per reviewed case. `case_id` must be the packet `public_id`. The import adapter also accepts `file`/`path` and `message`/`body` on each comment.",
+  "record": {
+    "case_id": "12-character public_id from the packet",
+    "comments": [
+      {
+        "file": "path.py",
+        "line": 12,
+        "message": "What is wrong on this line.",
+        "severity": "warning"
+      }
+    ]
+  },
+  "example_jsonl": "{\"case_id\": \"0123456789ab\", \"comments\": [{\"file\": \"pkg/mod.py\", \"line\": 12, \"message\": \"This index is off by one.\", \"severity\": \"warning\"}]}",
+  "notes": [
+    "Return an empty comments list when the diff looks correct.",
+    "line is the new-file (right-hand) line number.",
+    "Do not include ground truth, operator names, or mutated/clean labels."
+  ]
+}

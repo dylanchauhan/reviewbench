@@ -1,0 +1,11 @@
+{
+  "reviewer": "fake-silent",
+  "cases": 23,
+  "comments": 0,
+  "errors": 0,
+  "cached": 0,
+  "prompt_tokens": 0,
+  "completion_tokens": 0,
+  "estimated_cost_usd": 0.0,
+  "mean_latency_s": 0.0
+}
