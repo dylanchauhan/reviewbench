@@ -6,6 +6,7 @@ import logging
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -445,39 +446,38 @@ def _run_tests(
     env["VIRTUAL_ENV"] = str(python_bin.parent.parent)
     env["PATH"] = f"{python_bin.parent}:{env.get('PATH', '')}"
     started = time.monotonic()
+    process = subprocess.Popen(
+        test_command,
+        cwd=repo_dir,
+        env=env,
+        shell=True,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+    )
     try:
-        completed = subprocess.run(
-            test_command,
-            cwd=repo_dir,
-            env=env,
-            shell=True,
-            text=True,
-            capture_output=True,
-            timeout=timeout_s,
-            check=False,
-        )
+        stdout, stderr = process.communicate(timeout=timeout_s)
         duration = time.monotonic() - started
-        output = (completed.stdout or "") + "\n" + (completed.stderr or "")
+        output = (stdout or "") + "\n" + (stderr or "")
         return TestRunResult(
-            passed=completed.returncode == 0,
-            exit_code=completed.returncode,
+            passed=process.returncode == 0,
+            exit_code=process.returncode,
             duration_s=round(duration, 3),
             failed_tests=FAILED_TEST_RE.findall(output)[:20],
             output_tail=output[-4000:],
         )
-    except subprocess.TimeoutExpired as exc:
+    except subprocess.TimeoutExpired:
+        _kill_process_group(process)
+        stdout, stderr = process.communicate()
         duration = time.monotonic() - started
-        stdout = exc.stdout or ""
-        stderr = exc.stderr or ""
-        output = f"{stdout}\n{stderr}" if stdout or stderr else ""
-        if isinstance(output, bytes):
-            output = output.decode("utf-8", errors="replace")
+        output = f"{stdout or ''}\n{stderr or ''}"
         return TestRunResult(
             passed=False,
             exit_code=None,
             duration_s=round(duration, 3),
             timed_out=True,
-            output_tail=str(output)[-4000:],
+            output_tail=output[-4000:],
         )
 
 
@@ -504,24 +504,33 @@ def _run(
     shell: bool = False,
     timeout_s: int | None = None,
 ) -> None:
+    process = subprocess.Popen(
+        command,
+        cwd=cwd,
+        env=env,
+        shell=shell,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        start_new_session=True,
+    )
     try:
-        completed = subprocess.run(
-            command,
-            cwd=cwd,
-            env=env,
-            shell=shell,
-            text=True,
-            capture_output=True,
-            check=False,
-            timeout=timeout_s,
-        )
+        stdout, stderr = process.communicate(timeout=timeout_s)
     except subprocess.TimeoutExpired as exc:
+        _kill_process_group(process)
+        process.communicate()
         raise RuntimeError(f"Command timed out after {timeout_s}s: {command}") from exc
-    if completed.returncode != 0:
+    if process.returncode != 0:
         raise RuntimeError(
-            f"Command failed ({completed.returncode}): {command}\n"
-            f"{completed.stdout}\n{completed.stderr}"
+            f"Command failed ({process.returncode}): {command}\n{stdout}\n{stderr}"
         )
+
+
+def _kill_process_group(process: subprocess.Popen[str]) -> None:
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        process.kill()
 
 
 def _clone_url(repo: str, cache_dir: Path) -> str:

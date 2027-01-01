@@ -160,6 +160,13 @@ Kill rate is `kept / (kept + survived)`. Mutations dropped for environment
 problems are left out of that ratio, because they never produced a clean
 test verdict.
 
+The first full run also showed that a green GitHub CI check is not the same as
+"this checkout's tests pass in our virtualenv." Flask needed `asgiref`, Werkzeug
+needed `ephemeral-port-reserve`, and some older Tenacity trees needed
+`typeguard`. Those packages are now part of the install commands. A timeout
+also has to kill the whole process group: `shell=True` starts a shell, and
+killing only the shell can leave pytest running in the background.
+
 ### Dataset files
 
 `data/work/` stays gitignored because it holds clones, virtualenvs, and scratch
