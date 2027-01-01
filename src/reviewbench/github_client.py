@@ -40,13 +40,19 @@ class GitHubClient:
         accept: str = "application/vnd.github+json",
         params: dict[str, Any] | None = None,
         raw: bool = False,
+        method: str = "GET",
+        payload: dict[str, Any] | None = None,
     ) -> Any:
         url = path if path.startswith("http") else f"{self.api}{path}"
         if params:
             url = f"{url}?{urllib.parse.urlencode(params)}"
         last_error: Exception | None = None
+        data = None if payload is None else json.dumps(payload).encode("utf-8")
         for attempt in range(6):
-            req = urllib.request.Request(url, headers=self._headers(accept))
+            headers = self._headers(accept)
+            if data is not None:
+                headers["Content-Type"] = "application/json"
+            req = urllib.request.Request(url, data=data, headers=headers, method=method)
             try:
                 with urllib.request.urlopen(req, timeout=60) as response:
                     body = response.read()
@@ -169,6 +175,40 @@ class GitHubClient:
 
             return base64.b64decode(payload["content"]).decode("utf-8")
         raise GitHubError(f"Unsupported content encoding for {repo}:{path}@{ref}")
+
+    def create_pull(
+        self,
+        repo: str,
+        *,
+        title: str,
+        head: str,
+        base: str,
+        body: str,
+    ) -> dict[str, Any]:
+        return self.request(
+            f"/repos/{repo}/pulls",
+            method="POST",
+            payload={"title": title, "head": head, "base": base, "body": body},
+        )
+
+    def close_pull(self, repo: str, number: int) -> dict[str, Any]:
+        return self.request(
+            f"/repos/{repo}/pulls/{number}",
+            method="PATCH",
+            payload={"state": "closed"},
+        )
+
+    def list_review_comments(self, repo: str, number: int) -> list[dict[str, Any]]:
+        return self.paginate(f"/repos/{repo}/pulls/{number}/comments")
+
+    def list_reviews(self, repo: str, number: int) -> list[dict[str, Any]]:
+        return self.paginate(f"/repos/{repo}/pulls/{number}/reviews")
+
+    def list_issue_comments(self, repo: str, number: int) -> list[dict[str, Any]]:
+        return self.paginate(f"/repos/{repo}/issues/{number}/comments")
+
+    def get_repo(self, repo: str) -> dict[str, Any]:
+        return self.request(f"/repos/{repo}")
 
     def path_exists(self, repo: str, path: str, ref: str | None = None) -> bool:
         encoded = urllib.parse.quote(path)
