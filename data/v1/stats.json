@@ -1,0 +1,389 @@
+{
+  "schema_version": "1.0.0",
+  "collection": {
+    "schema_version": "1.0.0",
+    "started_at": "2027-01-01T07:28:27+00:00",
+    "config_path": "configs/sources.yaml",
+    "repos": {
+      "more-itertools/more-itertools": {
+        "scanned": 33,
+        "kept": 15,
+        "rejected": {
+          "too_few_additions": 5,
+          "diff_too_small": 3,
+          "ci_failure": 3,
+          "ci_missing": 1,
+          "no_python_source": 6
+        }
+      },
+      "python-attrs/attrs": {
+        "scanned": 38,
+        "kept": 15,
+        "rejected": {
+          "diff_too_small": 3,
+          "no_python_source": 11,
+          "ci_failure": 2,
+          "diff_too_large": 4,
+          "too_few_additions": 3
+        }
+      },
+      "pypa/packaging": {
+        "scanned": 25,
+        "kept": 15,
+        "rejected": {
+          "ci_failure": 3,
+          "diff_too_small": 2,
+          "no_python_source": 4,
+          "diff_too_large": 1
+        }
+      },
+      "pallets/click": {
+        "scanned": 48,
+        "kept": 15,
+        "rejected": {
+          "diff_too_large": 7,
+          "no_python_source": 19,
+          "diff_too_small": 4,
+          "too_few_additions": 1,
+          "ci_failure": 1,
+          "ci_missing": 1
+        }
+      },
+      "jd/tenacity": {
+        "scanned": 41,
+        "kept": 15,
+        "rejected": {
+          "diff_too_small": 4,
+          "no_python_source": 12,
+          "ci_failure": 2,
+          "too_few_additions": 7,
+          "ci_pending": 1
+        }
+      },
+      "marshmallow-code/marshmallow": {
+        "scanned": 80,
+        "kept": 11,
+        "rejected": {
+          "no_python_source": 41,
+          "diff_too_large": 8,
+          "diff_too_small": 4,
+          "too_few_additions": 7,
+          "ci_missing": 9
+        }
+      },
+      "pallets/flask": {
+        "scanned": 80,
+        "kept": 3,
+        "rejected": {
+          "diff_too_large": 4,
+          "no_python_source": 25,
+          "ci_missing": 27,
+          "too_few_additions": 6,
+          "diff_too_small": 15
+        }
+      },
+      "pallets/werkzeug": {
+        "scanned": 21,
+        "kept": 15,
+        "rejected": {
+          "diff_too_large": 4,
+          "no_python_source": 1,
+          "too_many_files": 1
+        }
+      }
+    },
+    "prs_scanned": 366,
+    "candidates_kept": 104,
+    "rejected": {
+      "too_few_additions": 29,
+      "diff_too_small": 35,
+      "ci_failure": 11,
+      "ci_missing": 38,
+      "no_python_source": 119,
+      "diff_too_large": 28,
+      "ci_pending": 1,
+      "too_many_files": 1
+    },
+    "finished_at": "2027-01-01T07:33:53+00:00"
+  },
+  "injection": {
+    "candidates_read": 104,
+    "mutations_generated": 283,
+    "candidates_with_mutations": 93,
+    "skipped": {
+      "no_applicable_operator": 11
+    }
+  },
+  "injection_before_header_fix": {
+    "candidates_read": 104,
+    "mutations_generated": 313,
+    "candidates_with_mutations": 96,
+    "skipped": {
+      "no_applicable_operator": 8
+    }
+  },
+  "header_fix": {
+    "mutations_before": 313,
+    "mutations_after": 283,
+    "net_mutations_removed": 30,
+    "header_mutations_before": 41,
+    "header_mutations_after": 0,
+    "week1_reported_mutations": 294
+  },
+  "validation": {
+    "candidates_considered": 93,
+    "mutations_considered": 283,
+    "mutations_validated": 217,
+    "unmutated_failed": 0,
+    "survived": 57,
+    "timeout": 9,
+    "install_failed": 0,
+    "clone_failed": 0,
+    "errors": 0,
+    "dropped": {
+      "unmutated_failed": 0,
+      "survived": 57,
+      "timeout": 9,
+      "install_failed": 0,
+      "clone_failed": 0,
+      "error": 0
+    },
+    "repos": {
+      "more-itertools/more-itertools": {
+        "candidates": 10,
+        "mutations": 21,
+        "validated": 17,
+        "survived": 4,
+        "dropped": {
+          "unmutated_failed": 0,
+          "survived": 4,
+          "timeout": 0,
+          "install_failed": 0,
+          "clone_failed": 0,
+          "error": 0
+        },
+        "kill_rate": 0.8095
+      },
+      "python-attrs/attrs": {
+        "candidates": 14,
+        "mutations": 45,
+        "validated": 35,
+        "survived": 10,
+        "dropped": {
+          "unmutated_failed": 0,
+          "survived": 10,
+          "timeout": 0,
+          "install_failed": 0,
+          "clone_failed": 0,
+          "error": 0
+        },
+        "kill_rate": 0.7778
+      },
+      "pypa/packaging": {
+        "candidates": 15,
+        "mutations": 39,
+        "validated": 25,
+        "survived": 9,
+        "dropped": {
+          "unmutated_failed": 0,
+          "survived": 9,
+          "timeout": 5,
+          "install_failed": 0,
+          "clone_failed": 0,
+          "error": 0
+        },
+        "kill_rate": 0.7353
+      },
+      "pallets/click": {
+        "candidates": 12,
+        "mutations": 49,
+        "validated": 42,
+        "survived": 7,
+        "dropped": {
+          "unmutated_failed": 0,
+          "survived": 7,
+          "timeout": 0,
+          "install_failed": 0,
+          "clone_failed": 0,
+          "error": 0
+        },
+        "kill_rate": 0.8571
+      },
+      "jd/tenacity": {
+        "candidates": 15,
+        "mutations": 55,
+        "validated": 45,
+        "survived": 8,
+        "dropped": {
+          "unmutated_failed": 0,
+          "survived": 8,
+          "timeout": 2,
+          "install_failed": 0,
+          "clone_failed": 0,
+          "error": 0
+        },
+        "kill_rate": 0.8491
+      },
+      "marshmallow-code/marshmallow": {
+        "candidates": 9,
+        "mutations": 13,
+        "validated": 11,
+        "survived": 2,
+        "dropped": {
+          "unmutated_failed": 0,
+          "survived": 2,
+          "timeout": 0,
+          "install_failed": 0,
+          "clone_failed": 0,
+          "error": 0
+        },
+        "kill_rate": 0.8462
+      },
+      "pallets/flask": {
+        "candidates": 3,
+        "mutations": 5,
+        "validated": 4,
+        "survived": 1,
+        "dropped": {
+          "unmutated_failed": 0,
+          "survived": 1,
+          "timeout": 0,
+          "install_failed": 0,
+          "clone_failed": 0,
+          "error": 0
+        },
+        "kill_rate": 0.8
+      },
+      "pallets/werkzeug": {
+        "candidates": 15,
+        "mutations": 56,
+        "validated": 38,
+        "survived": 16,
+        "dropped": {
+          "unmutated_failed": 0,
+          "survived": 16,
+          "timeout": 2,
+          "install_failed": 0,
+          "clone_failed": 0,
+          "error": 0
+        },
+        "kill_rate": 0.7037
+      }
+    },
+    "operators": {
+      "wrong_variable": {
+        "mutations": 105,
+        "validated": 85,
+        "survived": 16,
+        "dropped": {
+          "unmutated_failed": 0,
+          "survived": 16,
+          "timeout": 4,
+          "install_failed": 0,
+          "clone_failed": 0,
+          "error": 0
+        },
+        "kill_rate": 0.8416
+      },
+      "swap_args": {
+        "mutations": 36,
+        "validated": 32,
+        "survived": 3,
+        "dropped": {
+          "unmutated_failed": 0,
+          "survived": 3,
+          "timeout": 1,
+          "install_failed": 0,
+          "clone_failed": 0,
+          "error": 0
+        },
+        "kill_rate": 0.9143
+      },
+      "change_return": {
+        "mutations": 32,
+        "validated": 23,
+        "survived": 8,
+        "dropped": {
+          "unmutated_failed": 0,
+          "survived": 8,
+          "timeout": 1,
+          "install_failed": 0,
+          "clone_failed": 0,
+          "error": 0
+        },
+        "kill_rate": 0.7419
+      },
+      "drop_exception": {
+        "mutations": 10,
+        "validated": 6,
+        "survived": 4,
+        "dropped": {
+          "unmutated_failed": 0,
+          "survived": 4,
+          "timeout": 0,
+          "install_failed": 0,
+          "clone_failed": 0,
+          "error": 0
+        },
+        "kill_rate": 0.6
+      },
+      "remove_null_check": {
+        "mutations": 15,
+        "validated": 14,
+        "survived": 1,
+        "dropped": {
+          "unmutated_failed": 0,
+          "survived": 1,
+          "timeout": 0,
+          "install_failed": 0,
+          "clone_failed": 0,
+          "error": 0
+        },
+        "kill_rate": 0.9333
+      },
+      "flip_comparison": {
+        "mutations": 25,
+        "validated": 15,
+        "survived": 10,
+        "dropped": {
+          "unmutated_failed": 0,
+          "survived": 10,
+          "timeout": 0,
+          "install_failed": 0,
+          "clone_failed": 0,
+          "error": 0
+        },
+        "kill_rate": 0.6
+      },
+      "off_by_one": {
+        "mutations": 7,
+        "validated": 4,
+        "survived": 2,
+        "dropped": {
+          "unmutated_failed": 0,
+          "survived": 2,
+          "timeout": 1,
+          "install_failed": 0,
+          "clone_failed": 0,
+          "error": 0
+        },
+        "kill_rate": 0.6667
+      },
+      "flip_boolean": {
+        "mutations": 53,
+        "validated": 38,
+        "survived": 13,
+        "dropped": {
+          "unmutated_failed": 0,
+          "survived": 13,
+          "timeout": 2,
+          "install_failed": 0,
+          "clone_failed": 0,
+          "error": 0
+        },
+        "kill_rate": 0.7451
+      }
+    },
+    "kill_rate": 0.792
+  }
+}

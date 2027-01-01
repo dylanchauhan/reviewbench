@@ -119,7 +119,12 @@ class TestRunResult:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> TestRunResult:
-        return cls(**{k: data[k] for k in cls.__dataclass_fields__ if k in data})
+        known = {k: data[k] for k in cls.__dataclass_fields__ if k in data}
+        known.setdefault("exit_code", None)
+        known.setdefault("timed_out", False)
+        known.setdefault("failed_tests", [])
+        known.setdefault("output_tail", "")
+        return cls(**known)
 
 
 @dataclass

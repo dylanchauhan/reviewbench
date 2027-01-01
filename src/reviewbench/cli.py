@@ -56,6 +56,11 @@ def main(argv: list[str] | None = None) -> int:
     validate.add_argument("--cache-dir", type=Path, default=Path(".reviewbench-cache"))
     validate.add_argument("--limit", type=int, default=None)
     validate.add_argument("--timeout", type=int, default=180)
+    validate.add_argument("--install-timeout", type=int, default=300)
+    validate.add_argument("--clone-timeout", type=int, default=300)
+    validate.add_argument("--workers", type=int, default=1)
+    validate.add_argument("--resume", action="store_true")
+    validate.add_argument("--checkpoint", type=Path, default=None)
     validate.add_argument("--keep-only-validated", action="store_true")
 
     pipeline = sub.add_parser("pipeline", help="Run collect, inject, and validate")
@@ -66,6 +71,8 @@ def main(argv: list[str] | None = None) -> int:
     pipeline.add_argument("--max-mutations-per-pr", type=int, default=8)
     pipeline.add_argument("--validate-limit", type=int, default=None)
     pipeline.add_argument("--timeout", type=int, default=180)
+    pipeline.add_argument("--workers", type=int, default=1)
+    pipeline.add_argument("--resume", action="store_true")
     pipeline.add_argument("--repo", action="append", dest="repos")
     pipeline.add_argument("--smoke", action="store_true", help="Small end-to-end run")
 
@@ -151,9 +158,14 @@ def main(argv: list[str] | None = None) -> int:
             cache_dir=args.cache_dir,
             limit=args.limit,
             timeout_s=args.timeout,
+            install_timeout_s=args.install_timeout,
+            clone_timeout_s=args.clone_timeout,
             keep_only_validated=args.keep_only_validated,
             stats_path=args.stats,
             rejected_path=args.rejected,
+            workers=args.workers,
+            resume=args.resume,
+            checkpoint_path=args.checkpoint,
         )
         print(json.dumps(result, indent=2))
         return 0
@@ -404,6 +416,9 @@ def _run_pipeline(args: argparse.Namespace) -> int:
         timeout_s=args.timeout,
         stats_path=out_dir / "validate_stats.json",
         rejected_path=out_dir / "rejected.jsonl",
+        workers=args.workers,
+        resume=args.resume,
+        checkpoint_path=out_dir / "validation_checkpoint.jsonl",
     )
     summary = {
         "schema_version": SCHEMA_VERSION,

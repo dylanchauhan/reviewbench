@@ -39,7 +39,7 @@ repos:
   - name: jd/tenacity
     install_commands:
       - python -m pip install -e .
-      - python -m pip install pytest tornado
+      - python -m pip install pytest tornado typeguard
     test_command: python -m pytest -q
   - name: marshmallow-code/marshmallow
     install_commands:
@@ -49,10 +49,10 @@ repos:
   - name: pallets/flask
     install_commands:
       - python -m pip install -e .
-      - python -m pip install pytest
+      - python -m pip install pytest asgiref python-dotenv
     test_command: python -m pytest -q
   - name: pallets/werkzeug
     install_commands:
       - python -m pip install -e .
-      - python -m pip install pytest
+      - python -m pip install pytest ephemeral-port-reserve pytest-timeout watchdog cffi cryptography
     test_command: python -m pytest -q

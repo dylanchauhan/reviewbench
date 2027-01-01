@@ -25,3 +25,8 @@ validation has run. Reviewers should never see `mutation_patch`.
 
 `validation.kept` is true only when the unmutated merge commit passed the
 repository tests and the mutated tree failed them.
+
+`validation.status` is one of `validated`, `survived`, `timeout`,
+`unmutated_failed`, `install_failed`, `clone_failed`, or `error`.
+
+The committed full snapshot lives in [`data/v1/`](../v1/).
