@@ -64,3 +64,65 @@ def test_drop_exception_on_raise() -> None:
     assert any(item.operator == "drop_exception" for item in mutations)
     dropped = next(item for item in mutations if item.operator == "drop_exception")
     assert dropped.mutated_text.strip() == "pass"
+
+
+def test_mutations_skip_function_headers_and_annotations() -> None:
+    source = '''\
+def seek(self, index):
+    return index + 1
+
+async def parse_requirement(value: str) -> str:
+    return value
+
+def annotated(x: "Bar") -> "Baz":
+    return x
+
+class Box:
+    count: int
+    def size(self, width, height):
+        return width + height
+'''
+    header_lines = [1, 4, 7, 10, 11, 12]
+    mutations = generate_mutations(source, changed_lines=header_lines, max_mutations=8)
+    assert mutations == []
+
+    body = generate_mutations(source, changed_lines=[2, 5, 8, 13], max_mutations=8)
+    assert body
+    assert all(item.line in {2, 5, 8, 13} for item in body)
+    assert all(
+        not item.original_text.lstrip().startswith(("def ", "async def ", "class "))
+        for item in body
+    )
+
+
+def test_mutations_skip_multiline_signatures() -> None:
+    source = '''\
+def seek(
+    self,
+    index: "int",
+) -> int:
+    return index
+'''
+    mutations = generate_mutations(source, changed_lines=[1, 2, 3, 4], max_mutations=8)
+    assert mutations == []
+    body = generate_mutations(source, changed_lines=[5], max_mutations=8)
+    assert body
+    assert body[0].line == 5
+
+
+def test_mutations_skip_signature_close_with_ellipsis_body() -> None:
+    source = '''\
+def load(
+    value: int,
+) -> int: ...
+'''
+    mutations = generate_mutations(source, changed_lines=[1, 2, 3], max_mutations=8)
+    assert mutations == []
+
+
+def test_flip_comparison_ignores_return_arrow() -> None:
+    from reviewbench.mutate import flip_comparison
+
+    # A bare `->` should not be treated as `>`.
+    assert flip_comparison("def f() -> int:", 1, ["def f() -> int:"]) is None
+    assert flip_comparison("    mapper = factory -> value", 1, []) is None
