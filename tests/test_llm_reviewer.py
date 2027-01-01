@@ -5,7 +5,7 @@ from reviewbench.review_models import ReviewCase
 from reviewbench.reviewers import ReviewerError, build_reviewer
 
 CASE = ReviewCase(
-    case_id="demo/repo#1/bug",
+    case_id="demo/repo#1/wrong_variable-L11",
     kind="mutated",
     repo="demo/repo",
     pr_number=1,
@@ -41,8 +41,14 @@ def test_parse_review_comments_from_fenced_json() -> None:
 def test_llm_reviewer_parses_chat_completion() -> None:
     def opener(request, timeout=90):  # noqa: ANN001
         body = json.loads(request.data.decode("utf-8"))
+        prompt = body["messages"][1]["content"]
         assert body["model"] == "gpt-4o-mini"
-        assert "ground_truth" not in body["messages"][1]["content"]
+        assert "ground_truth" not in prompt
+        assert "changed_file" not in prompt
+        assert "wrong_variable" not in prompt
+        assert "mutation_patch" not in prompt
+        assert CASE.case_id not in prompt
+        assert "mutated" not in prompt
         return _FakeResponse(
             {
                 "choices": [
@@ -73,7 +79,7 @@ def test_llm_reviewer_parses_chat_completion() -> None:
         model="gpt-4o-mini",
         opener=opener,
     )
-    result = reviewer.review(CASE)
+    result = reviewer.review(CASE.for_reviewer())
     assert result.error is None
     assert result.comments[0].line == 11
     assert result.usage is not None

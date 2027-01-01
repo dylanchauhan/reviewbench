@@ -83,6 +83,9 @@ def run_reviewer(
     cache = ReviewCache(cache_dir)
     limiter = RateLimiter(min_interval_s)
     results: list[ReviewResult | None] = [None] * len(cases)
+    bind_aliases = getattr(reviewer, "bind_aliases", None)
+    if callable(bind_aliases):
+        bind_aliases({case.public_id: case.case_id for case in cases})
 
     def _one(index: int, case: ReviewCase) -> tuple[int, ReviewResult]:
         cached = cache.get(reviewer.name, case)
@@ -92,7 +95,8 @@ def run_reviewer(
             cached.candidate_id = case.candidate_id
             return index, cached
         limiter.wait()
-        result = reviewer.review(case)
+        result = reviewer.review(case.for_reviewer())
+        result.case_id = case.case_id
         result.kind = case.kind
         result.repo = case.repo
         result.candidate_id = case.candidate_id

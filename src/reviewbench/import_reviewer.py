@@ -24,6 +24,15 @@ class ImportReviewer:
     def __init__(self, reviews: dict[str, ReviewResult], *, source: str) -> None:
         self.reviews = reviews
         self.name = f"import:{source}"
+        self.aliases: dict[str, str] = {}
+
+    def bind_aliases(self, public_to_internal: dict[str, str]) -> None:
+        """Map opaque reviewer ids back to dataset case ids.
+
+        Import files may be keyed by either id. The reviewer-facing case
+        only carries the public id.
+        """
+        self.aliases = dict(public_to_internal)
 
     @classmethod
     def from_path(cls, path: Path | str) -> ImportReviewer:
@@ -34,7 +43,11 @@ class ImportReviewer:
         return cls(reviews, source=file_path.name)
 
     def review(self, case: ReviewCase) -> ReviewResult:
-        found = self.reviews.get(case.case_id) or self.reviews.get(case.public_id)
+        found = (
+            self.reviews.get(case.public_id)
+            or self.reviews.get(case.case_id)
+            or self.reviews.get(self.aliases.get(case.public_id, ""))
+        )
         if found is None:
             return ReviewResult(
                 case_id=case.case_id,

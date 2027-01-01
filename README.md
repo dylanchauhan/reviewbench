@@ -177,8 +177,9 @@ GitHub Actions runs the same lint and test commands on Python 3.11 and 3.12.
 
 The harness sends each case to a reviewer, then scores the comments against
 the week-1 labels. Reviewers see the diff and PR metadata only. They do not
-see `ground_truth`, `mutation_patch`, or the internal case id, which contains
-the mutation operator.
+see `ground_truth`, `mutation_patch`, `reviewer_input.changed_file`, the
+internal case id (which contains the mutation operator and line), or whether
+the case is mutated or clean.
 
 A case is either:
 

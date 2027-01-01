@@ -87,11 +87,11 @@ class ReviewCase:
     merge_sha: str
     candidate_id: str
     language: str = "python"
+    public_id: str = ""
 
-    @property
-    def public_id(self) -> str:
-        """Opaque id for reviewers. The internal case_id includes the operator."""
-        return hashlib.sha256(self.case_id.encode("utf-8")).hexdigest()[:12]
+    def __post_init__(self) -> None:
+        if not self.public_id:
+            self.public_id = hashlib.sha256(self.case_id.encode("utf-8")).hexdigest()[:12]
 
     def reviewer_payload(self) -> dict[str, Any]:
         """Public context for a reviewer. No labels and no operator names."""
@@ -105,6 +105,27 @@ class ReviewCase:
             "merge_sha": self.merge_sha,
             "language": self.language,
         }
+
+    def for_reviewer(self) -> ReviewCase:
+        """Copy that is safe to hand to a reviewer.
+
+        The internal `case_id` contains the mutation operator and line.
+        `kind` would reveal whether a bug was injected. Both are replaced
+        before any adapter sees the case.
+        """
+        return ReviewCase(
+            case_id=self.public_id,
+            kind="review",
+            repo=self.repo,
+            pr_number=self.pr_number,
+            title=self.title,
+            diff=self.diff,
+            base_sha=self.base_sha,
+            merge_sha=self.merge_sha,
+            candidate_id="",
+            language=self.language,
+            public_id=self.public_id,
+        )
 
     def to_dict(self) -> dict[str, Any]:
         payload = asdict(self)

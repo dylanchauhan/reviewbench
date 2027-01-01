@@ -74,6 +74,12 @@ def load_review_cases(
 
 
 def _mutated_diff(record: MutatedPR) -> str:
+    """Return only the reviewer-facing diff.
+
+    Week-1 `reviewer_input` also stores `changed_file`, which is the
+    ground-truth path. That field is ignored here and never copied onto
+    the case a reviewer receives.
+    """
     reviewer_input = record.reviewer_input or {}
     diff = reviewer_input.get("diff") or record.mutated_diff or ""
     return str(diff)

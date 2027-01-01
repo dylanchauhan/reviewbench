@@ -65,3 +65,17 @@ reviewbench harness --sample --reviewer fake
 ```
 
 No API key is required. The committed output is in `results/sample/`.
+
+## 2027-01-01 — Hide week-1 reviewer_input labels from reviewers
+
+Week-1 validation wrote `reviewer_input.changed_file`, which is the same path
+as `ground_truth.file`. The harness already used only `reviewer_input.diff`,
+but it still handed each adapter the internal `ReviewCase`, whose `case_id`
+contains the operator and line and whose `kind` says whether a bug was
+injected. Reviewers now receive `for_reviewer()`: an opaque `public_id`, no
+kind, and no candidate id. A test walks every sample case and asserts those
+labels are absent from what the adapter sees.
+
+The mutation operators can also edit `def` headers and `->` annotations.
+That lives in week-1 injection code, so it is tracked as a separate issue
+rather than changed in this harness PR.

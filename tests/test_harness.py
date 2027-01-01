@@ -38,6 +38,36 @@ def test_fake_reviewer_end_to_end_on_sample(tmp_path: Path) -> None:
     assert summary["clean_false_alarm_rate"] is not None
 
 
+def test_harness_does_not_show_reviewers_the_labels(tmp_path: Path) -> None:
+    seen: list[object] = []
+
+    class SpyReviewer:
+        name = "spy"
+
+        def review(self, case):  # noqa: ANN001
+            seen.append(case)
+            from reviewbench.review_models import ReviewResult
+
+            return ReviewResult(case_id=case.case_id, reviewer=self.name, comments=[])
+
+    cases = load_review_cases(
+        Path("data/sample/mutations.jsonl"),
+        candidates_path=Path("data/sample/candidates.jsonl"),
+        include_clean=True,
+    )
+    run_reviewer(cases, SpyReviewer(), out_path=tmp_path / "reviews.jsonl", workers=1)
+    assert len(seen) == len(cases)
+    for original, visible in zip(cases, seen, strict=True):
+        assert visible.kind == "review"
+        assert visible.case_id == original.public_id
+        blob = str(visible.reviewer_payload()) + str(visible.__dict__)
+        assert "changed_file" not in blob
+        assert "wrong_variable" not in blob
+        assert "swap_args" not in blob
+        assert original.case_id not in blob
+        assert original.kind not in {"review"}
+
+
 def test_cli_harness_sample(tmp_path: Path, monkeypatch) -> None:  # noqa: ANN001
     monkeypatch.chdir(Path(__file__).resolve().parents[1])
     out_dir = tmp_path / "sample-run"
